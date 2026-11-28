@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BUTLER_FLING_ARTIFACT_X_MAX_PCT, butlerPosOf,
   DEFAULT_LAYOUT, FIXED_MODULES, moveModule, resetLayout, resizeModule, toggleHidden,
+  withButlerPos,
 } from '../src/client/layout.ts'
 
 describe('moveModule', () => {
@@ -91,6 +93,47 @@ describe('resetLayout', () => {
     next.butler.min = true
 
     expect(DEFAULT_LAYOUT.butler.min).toBe(false)
+  })
+})
+
+describe('butlerPosOf 甩飞坏存档治愈(2026-11-25)', () => {
+  // 11-21「单击甩飞」(4e2ef71)把落点写到屏幕左边缘(三次复现 x≈1~4%);锚点校验防住了
+  // 新甩飞,但旧存档里的坏落点还在把球钉在左边缘「一点就消失」。读档时横坐标撞签名带
+  // (<BUTLER_FLING_ARTIFACT_X_MAX_PCT)按「没有落点」处理,落点回 CSS 角落规则。
+  it('现网真值:projects.json 里那份 landscape.butler_pos(0.3125, 67.43)读出来是「没有落点」', () => {
+    const flung = withButlerPos(DEFAULT_LAYOUT, 'landscape', { x_pct: 0.3125, y_pct: 67.43 })
+    // 写路径一字不动(什么值都照存),治愈只在读路径发生、不落盘(2026-10-28 那条规矩);
+    // 用户下次拖动写下新落点,坏值自然被盖掉。
+    expect(flung.landscape?.butler_pos).toEqual({ x_pct: 0.3125, y_pct: 67.43 })
+    expect(butlerPosOf(flung, 'landscape')).toBeUndefined()
+  })
+
+  it('签名带边界:带内(含上沿以内)治掉,带上之外的原样返回', () => {
+    const inBand = withButlerPos(DEFAULT_LAYOUT, 'landscape', { x_pct: BUTLER_FLING_ARTIFACT_X_MAX_PCT - 0.01, y_pct: 50 })
+    expect(butlerPosOf(inBand, 'landscape')).toBeUndefined()
+    const parked = withButlerPos(DEFAULT_LAYOUT, 'landscape', { x_pct: BUTLER_FLING_ARTIFACT_X_MAX_PCT, y_pct: 50 })
+    expect(butlerPosOf(parked, 'landscape')).toEqual({ x_pct: BUTLER_FLING_ARTIFACT_X_MAX_PCT, y_pct: 50 })
+  })
+
+  it('竖屏同一条规矩(两个方向共用同一份拖拽代码,同一个事故类)', () => {
+    const portraitFlung = withButlerPos(DEFAULT_LAYOUT, 'portrait', { x_pct: 1, y_pct: 40 })
+    expect(butlerPosOf(portraitFlung, 'portrait')).toBeUndefined()
+  })
+
+  it('负值是垃圾数据,一并按签名带治', () => {
+    const junk = withButlerPos(DEFAULT_LAYOUT, 'landscape', { x_pct: -3, y_pct: 50 })
+    expect(butlerPosOf(junk, 'landscape')).toBeUndefined()
+  })
+
+  it('带外的正常落点不受影响:横竖屏各读各的,原样返回', () => {
+    const both = withButlerPos(
+      withButlerPos(DEFAULT_LAYOUT, 'landscape', { x_pct: 70, y_pct: 30 }),
+      'portrait', { x_pct: 50, y_pct: 50 },
+    )
+    expect(butlerPosOf(both, 'landscape')).toEqual({ x_pct: 70, y_pct: 30 })
+    expect(butlerPosOf(both, 'portrait')).toEqual({ x_pct: 50, y_pct: 50 })
+    // 缺席依旧是缺席(横屏没存过就走 CSS 角落),这条老行为不因治愈改变。
+    expect(butlerPosOf(DEFAULT_LAYOUT, 'landscape')).toBeUndefined()
   })
 })
 

@@ -7,6 +7,7 @@
  *   ② 每一根拖出来的结果都落进 `layout.landscape` 那一支;
  *   ③ 竖屏那一版一根都没多、拖出来的仍然写顶层 modules;
  *   ④ 事务官浮窗落点按方向分别记,横屏那份缺席时不传 pos(默认落点交给 CSS);
+ *      (甩飞坏存档的读时治愈钉在 client-layout.test.ts,2026-11-25);
  *   ⑤ 「恢复默认布局」按方向恢复,横屏那支连左栏宽度与浮窗落点一起回默认。
  *
  * 驱动方向的手法同 tests/client-landscape.test.tsx:改 window.innerWidth/innerHeight
@@ -348,10 +349,12 @@ describe('④ 事务官浮窗落点按方向分别记', () => {
   it('横屏那份缺席时 butlerPosOf 回 undefined —— 落点交给 CSS,不拿竖屏那份顶替', () => {
     const portraitOnly: WorkbenchLayout = {
       ...DEFAULT_LAYOUT,
-      butler: { corner: 'br', min: false, pos: { x_pct: 3, y_pct: 3 } },
+      // 竖屏落点取 30:甩飞治愈(2026-11-25)把最左 5% 划成签名带,带内读档一律
+      // 当「没有落点」;这条要钉的是「竖屏那份原样读出」,取值得在带外。
+      butler: { corner: 'br', min: false, pos: { x_pct: 30, y_pct: 3 } },
     }
     expect(butlerPosOf(portraitOnly, 'landscape')).toBeUndefined()
-    expect(butlerPosOf(portraitOnly, 'portrait')).toEqual({ x_pct: 3, y_pct: 3 })
+    expect(butlerPosOf(portraitOnly, 'portrait')).toEqual({ x_pct: 30, y_pct: 3 })
   })
 
   it('横屏下浮窗没有行内 left/top(走 CSS 默认落点),竖屏存过的坐标不会漏过来', async () => {

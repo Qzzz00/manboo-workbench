@@ -477,15 +477,31 @@ export function resizeLandscapeDeckPair(
 }
 
 /**
+ * 甩飞坏存档的签名带(2026-11-25,接着 4e2ef71):11-21「单击甩飞」把落点写到屏幕
+ * 左边缘(三次复现 x≈1~4%,2026-11-25 现网读到的真值 0.3125%),锚点校验防住了新
+ * 甩飞,旧存档里的坏落点还在把球钉在左边缘「一点就消失」。读档时横坐标落进这条带
+ * 就按「没有落点」治——回 corner 的 CSS 角落规则,正是用户记忆里球在的那个角落。
+ * 只在读时判、不落盘(2026-10-28 那条「渲染路径一行持久化都不发」):坏值留在存档里
+ * 无害,每次读都被治成同一个结果;用户下次拖动写下新落点,坏值自然被盖掉。
+ * 代价照实说:真想把浮窗停进屏幕最左这一窄条的拖放,下一次读档会弹回角落——这条带
+ * 是按事故签名划的,产品口径里那里本来就是「看不见」的地带(4e2ef71 提交说明原话)。
+ */
+export const BUTLER_FLING_ARTIFACT_X_MAX_PCT = 5
+
+/**
  * 事务官浮窗落点,**按方向各读各的**(2026-09-18 决策记录)。横屏读 landscape.butler_pos,
  * 竖屏读顶层 butler.pos。横屏那份缺席时回 undefined —— 浮窗那边"没有 pos"就走 CSS
  * 的角落规则,而横屏的角落规则被 `--ben-wb-land-butler-bottom` 顶到了底部四格之上
  * (style.ts),正是"默认不压底部一排"那条。
+ * 撞甩飞签名带(BUTLER_FLING_ARTIFACT_X_MAX_PCT)的坏存档同样回 undefined(2026-11-25)。
  */
 export function butlerPosOf(
   layout: WorkbenchLayout, orientation: Orientation,
 ): { x_pct: number, y_pct: number } | undefined {
-  return orientation === 'landscape' ? layout.landscape?.butler_pos : layout.butler.pos
+  const pos = orientation === 'landscape' ? layout.landscape?.butler_pos : layout.butler.pos
+  if (pos === undefined) return undefined
+  if (pos.x_pct < BUTLER_FLING_ARTIFACT_X_MAX_PCT) return undefined
+  return pos
 }
 
 /** 写事务官浮窗落点到当前方向那一份,另一份一字不动。 */

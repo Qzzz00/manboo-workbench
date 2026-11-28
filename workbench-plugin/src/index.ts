@@ -163,7 +163,7 @@ import { appInstalledWith, createCliLoginProbe, createLoginLauncher, createWindo
 import { antigravityNativeView, createWindowQuotaReader, windowQuotaFileStore } from './server/agentQuota.ts'
 // Antigravity 的额度直接问它本机的语言服务(2026-09-27,卡 AN)。令牌现取现用、用完就丢。
 import { ANTIGRAVITY_BUNDLE_ID, antigravityNativeDeps, readAntigravityNative } from './quota/antigravityNative.ts'
-import { cliEnvWith, createCliEnv } from './server/cliEnv.ts'
+import { createCliEnv } from './server/cliEnv.ts'
 import { resolveAgentCli } from './server/agentDispatch.ts'
 // Claude 额度「一键接上」(2026-10-03):找那条命令行在哪;起进程 / 开浏览器在下面接线。
 import { resolveClaudeCli } from './quota/claudeSetupToken.ts'
@@ -3648,17 +3648,19 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
    */
   capCellsOf = family => agentCaps.cellsOf(family)
   /**
-   * Claude 额度「一键接上」那三只手(2026-10-03,卡「不让用户知道什么叫 setup-token」)。
+   * Claude 额度「一键接上」那几只手(2026-10-03,卡「不让用户知道什么叫 setup-token」;
+   * 2026-11-25 改走「窗口 + 回执文件」)。
    *
-   * 维护者原话:「你得考虑产品化啊,你不说我咋知道要咋弄啊。」—— 她按设置里那颗「接上」,
-   * 工作台自己起 `claude setup-token`、把它打印的授权链接用**默认浏览器**打开(她在那边用
-   * 自己的 Claude 账号授权,账号密码工作台一个字都不经手),拿到的长期密钥直接进 0600 的凭据文件。
-   * 判断、抹密钥、超时、杀进程全在 `quota/claudeSetupToken.ts`;这里只接线。
+   * 旧路在后台起那条命令、从 stdout 捡链接与密钥 —— 2.1.x 起它整副界面只画在真终端上,
+   * 管道里一个字节都没有,授权完那串码也没人粘(详见 `quota/claudeSetupToken.ts` 文件头)。
+   * 现在与「登录 X」同一副骨架:写一份 `.command` 脚本、用「终端」打开;窗口输出 tee 进
+   * 0600 的回执文件,工作台每两秒看一眼,密钥出现就收进 0600 的凭据文件、回执当场删掉。
+   * 判断、剥「皮」、抹密钥、超时、收进程全在 `quota/claudeSetupToken.ts`;这里只接线。
    */
   const claudeConnect = {
     // Homebrew 那两个位置也探(DSH 继承来的 PATH 里常常没有 /opt/homebrew/bin)。
     findCli: () => {
-      // 顺手让那个中转地址的结论新鲜起来(异步,下面这一次用的是上一次的结论 —— 见 spawn 那段注释)。
+      // 顺手让那个中转地址的结论新鲜起来(异步,这一次用的是上一次的结论)。
       void cliEnv.check()
       return resolveClaudeCli({
         pathEnv: process.env.PATH,
@@ -3667,26 +3669,36 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
         listDir: (dir) => { try { return readdirSync(dir) } catch { return [] } },
       })
     },
+    // 与「登录 X」的脚本同一个目录、同一种写法(0700,只有本用户能动)。
+    workDir: `${home}/.dsh/workbench/login`,
+    writeScript: async (file: string, text: string) => {
+      await mkdir(dirname(file), { recursive: true })
+      await writeFile(file, text, { encoding: 'utf8', mode: 0o700 })
+      await chmod(file, 0o700)
+    },
     /**
-     * stdin 关着(它不该等我们打字 —— 授权在浏览器里完成);stdout / stderr 都读:
-     * 有的版本把授权链接印在 stderr 上,而失败原因几乎总在那里。
-     *
-     * 环境同派活那一份(`server/cliEnv.ts`):DSH 环境里那个指向本机、没人在听的
-     * `ANTHROPIC_BASE_URL` 不传,否则这条命令会连不上 Anthropic。**用的是上一次探的结论**
-     * (这只手是同步的);还没探过就原样传,行为与这张卡之前一字不差。
+     * 用「终端」打开那份脚本 —— 那扇窗里跑 Claude 自己的授权:浏览器她自己点,
+     * 那串码她粘进窗口(账号密码与码,工作台一个字都不经手)。
+     * 开不起来就抛:让那一格如实说「没成」,而不是挂在「等你授权」上等五分钟。
      */
-    spawn: (command: string, args: readonly string[]) => spawn(command, [...args], {
-      stdio: ['ignore', 'pipe', 'pipe'] as const,
-      cwd: home === '' ? undefined : home,
-      env: cliEnvWith(process.env, cliEnv.fact()).env,
-    }),
-    /**
-     * 默认浏览器开那一条链接(不带 `-a`:她平时用哪个浏览器就用哪个,登录态也在那里)。
-     * 链接是**白名单过的**(只认 Claude 自家那几个域名,见 `claudeSetupToken.ts`),而且不经 shell。
-     * 开不起来就抛 —— 让那一格如实说「没成」,而不是挂在「等你授权」上等五分钟。
-     */
-    openUrl: async (url: string) => {
-      if (!(await runCommand(['open', url])).ok) throw new Error('浏览器没能打开那一页')
+    openTerminal: async (file: string) => {
+      if (!(await runCommand(['open', '-a', 'Terminal', file])).ok) throw new Error('没能打开那个窗口(「终端」没起来)')
+    },
+    /** 回执那几份:读不到 = undefined(下一轮再看),删不动就当没删过 —— 绝不抛。 */
+    readFile: async (file: string) => {
+      try { return await readFile(file, 'utf8') }
+      catch { return undefined }
+    },
+    removeFiles: async (files: readonly string[]) => {
+      for (const file of files) await rm(file, { force: true }).catch(() => {})
+    },
+    /** 收掉那扇窗里的一组进程:先杀整组(脚本与那条命令同组),组没了再点名单个;早就没了就拉倒。 */
+    killRun: (pid: number) => {
+      try { process.kill(-pid, 'SIGTERM') }
+      catch {
+        try { process.kill(pid, 'SIGTERM') }
+        catch { /* 早就没了 */ }
+      }
     },
   }
   const loginLauncher = createLoginLauncher({

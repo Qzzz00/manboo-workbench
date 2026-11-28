@@ -1,13 +1,14 @@
 // @vitest-environment node
 /**
- * `/quota/connect/claude` 那三条(2026-10-03,卡「不让用户知道什么叫 setup-token」)。
+ * `/quota/connect/claude` 那三条(2026-10-03,卡「不让用户知道什么叫 setup-token」;
+ * 2026-11-25 改走「窗口 + 回执文件」,原由见 `quota/claudeSetupToken.ts` 文件头)。
  *
  * 这一组钉的是两件事:
- * - **她按一颗键就接上**:起一次 → 进度看得见 → 密钥自己落进 0600 的凭据文件 → 立刻重采一轮;
+ * - **她按一颗键就接上**:写脚本、开窗口 → 进度看得见 → 密钥从回执里收进 0600 的凭据文件 → 立刻重采一轮;
  * - **密钥一个字节都不出去**:`/state`、`/credentials`、`/agents/quota`、进度回包里 grep 那串,
  *   一处都不许有(AGENTS.md:不展示或写入 API Key、密码、Cookie、Token 或其他凭据)。
  *
- * 子进程一律是假的 —— 这一组**绝不**在真机上跑 `claude setup-token`。
+ * 窗口与回执一律是假的 —— 这一组**绝不**在真机上开窗口、跑 `claude setup-token`。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,7 +18,7 @@ import type { WorkbenchServer } from '../src/server/http.ts'
 import { startWorkbenchServer } from '../src/server/http.ts'
 import { createWorkbenchService } from '../src/server/service.ts'
 import { loadCredentials } from '../src/server/credentials.ts'
-import { CLAUDE_CONNECT_NO_CLI, CLAUDE_CONNECT_OPENING } from '../src/quota/claudeSetupToken.ts'
+import { CLAUDE_CONNECT_NO_CLI, CLAUDE_CONNECT_OPENING, claudeConnectPaths } from '../src/quota/claudeSetupToken.ts'
 
 const started: WorkbenchServer[] = []
 const dirs: string[] = []
@@ -34,27 +35,32 @@ function tempFile(): string {
 }
 
 const FAKE_TOKEN = 'sk-ant-oat01-0000000000000000000000000000-fake-for-tests'
-const AUTH_URL = 'https://claude.ai/oauth/authorize?code=1'
+const PATHS = claudeConnectPaths('/fake/login')
 
-/** 一只假 `claude setup-token`:起来就吐链接,用例叫一声再吐密钥。 */
+/** 一套假「窗口 + 回执」:脚本与开的窗口都记下,密钥由用例亲手放进回执。 */
 function fakeCli() {
-  const outs: ((chunk: unknown) => void)[] = []
+  const files = new Map<string, string>()
+  const scripts: { file: string, text: string }[] = []
   const opened: string[] = []
-  const killed: string[] = []
+  const killed: number[] = []
   const io = {
     findCli: () => '/fake/bin/claude',
-    spawn: () => ({
-      stdout: { on: (_e: 'data', handler: (chunk: unknown) => void) => { outs.push(handler); handler(Buffer.from(`Open ${AUTH_URL}\n`)) } },
-      stderr: { on: () => {} },
-      on: () => {},
-      kill: (signal?: string) => { killed.push(signal ?? 'SIGTERM') },
-    }),
-    openUrl: async (url: string) => { opened.push(url) },
+    workDir: '/fake/login',
+    writeScript: async (file: string, text: string) => { scripts.push({ file, text }) },
+    openTerminal: async (file: string) => { opened.push(file) },
+    readFile: async (file: string) => files.get(file),
+    removeFiles: async (list: readonly string[]) => { for (const file of list) files.delete(file) },
+    killRun: (pid: number) => { killed.push(pid) },
   }
-  return { io, opened, killed, giveToken: () => { for (const handler of outs) handler(Buffer.from(`${FAKE_TOKEN}\n`)) } }
+  return {
+    io, files, scripts, opened, killed,
+    /** 那扇窗跑起来了(p.id 就位,取消/顶掉时才有得杀)。 */
+    windowUp: () => files.set(PATHS.pid, '4242'),
+    giveToken: () => files.set(PATHS.capture, `Welcome\nSuccess! Your token expires at 2027-01-02\n${FAKE_TOKEN}\n`),
+  }
 }
 
-async function serve(options: Parameters<typeof startWorkbenchServer>[0] extends infer _ ? Record<string, unknown> : never) {
+async function serve(options: Record<string, unknown>) {
   const server = await startWorkbenchServer({
     port: 0,
     service: createWorkbenchService({ now: () => 1_755_500_000 }),
@@ -70,7 +76,7 @@ const settled = () => new Promise(resolve => setTimeout(resolve, 30))
 /**
  * 等到某件事成了(最多 5 秒)。**不是** `setTimeout(30)` 就断言:
  * 存密钥那一步后面挂着「重采一轮 + 组一份完整快照 + 推给展示台」,这台机器忙起来会超过 30 毫秒
- * ——那样的红是假红(vitest.config.ts 头上那条老账)。
+ * ——那样的红是假红(vitest.config.ts 头上那条老账)。回执那一眼每两秒一次,也在此内。
  */
 async function until(ok: () => Promise<boolean> | boolean): Promise<void> {
   const deadline = Date.now() + 5_000
@@ -82,7 +88,7 @@ async function until(ok: () => Promise<boolean> | boolean): Promise<void> {
 }
 
 describe('POST /quota/connect/claude', () => {
-  it('★ 按一下就起:进度说「正在打开浏览器」,链接用默认浏览器打开', async () => {
+  it('★ 按一下就起:写好那份窗口脚本、开一扇窗,进度说「正在打开授权窗口」', async () => {
     const fake = fakeCli()
     const server = await serve({ credentialFile: tempFile(), claudeConnect: fake.io })
 
@@ -91,11 +97,13 @@ describe('POST /quota/connect/claude', () => {
     expect(await res.json()).toEqual({ state: 'opening', message: CLAUDE_CONNECT_OPENING })
 
     await until(() => fake.opened.length > 0)
-    expect(fake.opened).toEqual([AUTH_URL])
+    expect(fake.opened).toEqual([PATHS.script])
+    expect(fake.scripts).toHaveLength(1)
+    expect(fake.scripts[0]!.text).toContain('setup-token')
     await until(async () => (await (await fetch(`${server.url}/quota/connect/claude`)).json() as { state: string }).state === 'waiting')
   })
 
-  it('★ 拿到密钥 → 自己落进凭据文件 + 重采一轮;进度与各处回包里都没有那串', async () => {
+  it('★ 回执里出现密钥 → 自己落进凭据文件 + 重采一轮;进度与各处回包里都没有那串', async () => {
     const file = tempFile()
     const fake = fakeCli()
     let collected = 0
@@ -106,7 +114,8 @@ describe('POST /quota/connect/claude', () => {
     })
 
     await fetch(`${server.url}/quota/connect/claude`, { method: 'POST' })
-    await settled()
+    await until(() => fake.opened.length > 0)
+    fake.windowUp()
     fake.giveToken()
     await until(async () => (await loadCredentials(file)).claude_api !== undefined)
 
@@ -114,6 +123,8 @@ describe('POST /quota/connect/claude', () => {
     expect((await loadCredentials(file)).claude_api).toBe(FAKE_TOKEN)
     // 「填完立刻重采」那一步照走(与粘一串密钥那条路同一只手)。
     expect(collected).toBe(1)
+    // 回执当场删掉 —— 密钥不该在凭据库之外的地方躺着。
+    expect(fake.files.has(PATHS.capture)).toBe(false)
 
     await until(async () => (await (await fetch(`${server.url}/quota/connect/claude`)).text()).includes('接上了'))
     const progress = await (await fetch(`${server.url}/quota/connect/claude`)).text()
@@ -131,45 +142,67 @@ describe('POST /quota/connect/claude', () => {
     expect(await (await fetch(`${server.url}/credentials`)).json()).toMatchObject({ claude_api: { configured: true } })
   })
 
-  it('取消:子进程杀干净,状态回「没在接」', async () => {
+  it('取消:那扇窗里的一组进程收掉,状态回「没在接」', async () => {
     const fake = fakeCli()
     const server = await serve({ credentialFile: tempFile(), claudeConnect: fake.io })
 
     await fetch(`${server.url}/quota/connect/claude`, { method: 'POST' })
-    await settled()
+    await until(() => fake.opened.length > 0)
+    fake.windowUp()
     const res = await fetch(`${server.url}/quota/connect/claude/cancel`, { method: 'POST' })
 
     expect(res.status).toBe(200)
-    expect(fake.killed.length).toBeGreaterThan(0)
+    await until(() => fake.killed.length > 0)
+    expect(fake.killed).toEqual([4242])
     expect(await (await fetch(`${server.url}/quota/connect/claude`)).json()).toEqual({ state: 'idle', message: '' })
   })
 
-  it('再按一次顶掉上一次 —— 上一个浏览器窗口她可能已经关了,不该把人锁死', async () => {
+  it('再按一次顶掉上一次 —— 上一个窗口她可能已经关了,不该把人锁死', async () => {
     const fake = fakeCli()
     const server = await serve({ credentialFile: tempFile(), claudeConnect: fake.io })
 
     await fetch(`${server.url}/quota/connect/claude`, { method: 'POST' })
-    await settled()
+    await until(() => fake.opened.length > 0)
+    fake.windowUp()
     const again = await fetch(`${server.url}/quota/connect/claude`, { method: 'POST' })
 
     expect(again.status).toBe(200)
-    expect(fake.killed.length).toBeGreaterThan(0)
+    await until(() => fake.killed.length > 0)
   })
 
-  it('这台电脑上没装那条命令行:如实说那一步,一次 spawn 都不做', async () => {
-    let spawned = 0
+  it('窗口没来得及走完授权(退出码来了、密钥没来):如实说没成,不写任何凭据', async () => {
+    const file = tempFile()
+    const fake = fakeCli()
+    const server = await serve({ credentialFile: file, claudeConnect: fake.io })
+
+    await fetch(`${server.url}/quota/connect/claude`, { method: 'POST' })
+    await until(() => fake.opened.length > 0)
+    fake.files.set(PATHS.exit, '1')
+    await until(async () => (await (await fetch(`${server.url}/quota/connect/claude`)).json() as { state: string }).state === 'failed')
+
+    expect((await loadCredentials(file)).claude_api).toBeUndefined()
+    const said = await (await fetch(`${server.url}/quota/connect/claude`)).json() as { message: string }
+    expect(said.message).toContain('授权没走完')
+  })
+
+  it('这台电脑上没装那一份:如实说那一步,一份脚本都不写', async () => {
+    let written = 0
     const server = await serve({
       credentialFile: tempFile(),
       claudeConnect: {
         findCli: () => undefined,
-        spawn: () => { spawned += 1; throw new Error('不该走到这里') },
-        openUrl: async () => {},
+        workDir: '/fake/login',
+        writeScript: () => { written += 1; throw new Error('不该走到这里') },
+        openTerminal: async () => {},
+        readFile: async () => undefined,
+        removeFiles: async () => {},
+        killRun: () => {},
       },
     })
 
     const got = await (await fetch(`${server.url}/quota/connect/claude`, { method: 'POST' })).json()
     expect(got).toEqual({ state: 'failed', message: CLAUDE_CONNECT_NO_CLI })
-    expect(spawned).toBe(0)
+    expect(written).toBe(0)
   })
 
   it('没接这条路的服务:整条 404,并说清照旧能粘一串密钥', async () => {
@@ -179,7 +212,7 @@ describe('POST /quota/connect/claude', () => {
     expect((await res.json() as { error: string }).error).toContain('粘进设置')
   })
 
-  it('★ 真起进程、真写密钥只认回环 —— 同一个热点下谁都不能远程把它点起来', async () => {
+  it('★ 真写脚本、真开窗口、真写密钥只认回环 —— 同一个热点下谁都不能远程把它点起来', async () => {
     const fake = fakeCli()
     const server = await startWorkbenchServer({
       port: 0,
@@ -193,6 +226,7 @@ describe('POST /quota/connect/claude', () => {
 
     const res = await fetch(`${server.url}/quota/connect/claude`, { method: 'POST' })
     expect(res.status).toBe(403)
+    expect(fake.scripts).toHaveLength(0)
     // 读进度也只给这台电脑与配对过的设备(里面没有秘密,但「这台机器此刻在接什么」不必外传)。
     expect((await fetch(`${server.url}/quota/connect/claude`)).status).toBe(403)
   })

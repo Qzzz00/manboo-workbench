@@ -20,7 +20,7 @@
  * | 家 | 命令在哪 | 非交互怎么跑 | 工作目录 | 结果怎么拿 |
  * |---|---|---|---|---|
  * | Codex | PATH 上没有;`/Applications/ChatGPT.app/Contents/Resources/codex`(codex-cli 0.153.4) | `codex exec <prompt>` | `-C <目录>` | `-o <文件>` 写最后一条消息 |
- * | Claude | PATH 上没有;`~/Library/Application Support/Claude/claude-code/<版本>/claude.app/Contents/MacOS/claude`(2.1.275) | `claude -p <prompt>` | **没有目录参数**,只能靠子进程自己的 cwd(再加 `--add-dir`) | `--output-format json` 走标准输出 |
+ * | Claude | PATH 上没有;`~/Library/Application Support/Claude/claude-code/<版本>/claude.app/Contents/MacOS/claude`(2.1.275);2.1.330 起版本目录底下多一层构建哈希子目录 `<版本>/<哈希>/claude.app/…`(2026-11-23 实测),两层都探 | `claude -p <prompt>` | **没有目录参数**,只能靠子进程自己的 cwd(再加 `--add-dir`) | `--output-format json` 走标准输出 |
  * | Kimi | PATH 上的 `kimi`,或 `/opt/homebrew/bin/kimi`(Kimi Code CLI 2.2.0,2026-10-22 brew 装好、维护者登录;0921 时「未查到」的结论作废) | `kimi -p <prompt> --output-format stream-json` | **没有目录参数**,靠子进程 cwd | stream-json 每行一个 JSON:最后一条 `role:"assistant"` 的 `content` 是汇报,`role:"meta",type:"session.resume_hint"` 的 `session_id` 记进 links |
  *
  * 「未查到」就是未查到 —— 不编一条像模像样的命令出来(D13)。Kimi 那一档(0921 时)的正确行为是
@@ -328,6 +328,12 @@ export function resolveAgentCli(family: AgentDispatchFamily, probe: AgentCliProb
     if (version !== undefined) {
       const bin = `${dir}/${version}/claude.app/Contents/MacOS/claude`
       if (probe.exists(bin)) return { found: true, family, bin, source: 'bundled' }
+      // 2.1.330 起版本目录底下多了一层构建哈希目录:`<版本>/<哈希>/claude.app/…`(2026-11-23 实测,
+      // 探不到这一层时中枢会把装着 Claude 的电脑说成「没装」)。排序后第一个真在的 wins(哈希没有版本含义,不猜)。
+      for (const sub of [...(probe.listDir?.(`${dir}/${version}`) ?? [])].sort()) {
+        const nested = `${dir}/${version}/${sub}/claude.app/Contents/MacOS/claude`
+        if (probe.exists(nested)) return { found: true, family, bin: nested, source: 'bundled' }
+      }
     }
     return { found: false, family, why: '这台电脑上 Claude Code 没有命令行(PATH 上没有 claude,Claude 桌面端也没带一份)' }
   }

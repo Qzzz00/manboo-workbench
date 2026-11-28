@@ -107,6 +107,15 @@ describe('这家的命令行在哪', () => {
     expect(resolveAgentCli('claude', probe([], { pathEnv: '/usr/bin' })).found).toBe(false)
   })
 
+  it('Claude:版本目录底下多一层构建哈希目录(2.1.330 起实测)也找得到', () => {
+    const bin = `${MANAGED}/2.1.330/4262a1273231/claude.app/Contents/MacOS/claude`
+    const cli = resolveAgentCli('claude', probe([bin], {
+      pathEnv: '/usr/bin',
+      dirs: { [MANAGED]: ['2.1.330'], [`${MANAGED}/2.1.330`]: ['4262a1273231', '.verified'] },
+    }))
+    expect(cli).toEqual({ found: true, family: 'claude', bin, source: 'bundled' })
+  })
+
   it('Kimi:**Kimi Code CLI 2.2.0 起真有**(2026-10-22 实测):PATH 上探得到;装在哪说哪', () => {
     const cli = resolveAgentCli('kimi', probe(['/opt/homebrew/bin/kimi'], { pathEnv: '/usr/bin:/opt/homebrew/bin' }))
     expect(cli).toEqual({ found: true, family: 'kimi', bin: '/opt/homebrew/bin/kimi', source: 'path' })

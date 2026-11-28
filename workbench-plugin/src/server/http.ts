@@ -7008,12 +7008,13 @@ export async function startWorkbenchServer(
   const { onCredentialsChanged, onQuotaPushed } = options
 
   /**
-   * Claude 额度「一键接上」那一次(2026-10-03,卡「不让用户知道什么叫 setup-token」)。
+   * Claude 额度「一键接上」那一次(2026-10-03,卡「不让用户知道什么叫 setup-token」;
+   * 2026-11-25 改走「窗口 + 回执文件」)。
    *
-   * 维护者原话:「你得考虑产品化啊,你不说我咋知道要咋弄啊。」—— 用的人不写代码,不该知道终端。
-   * 所以这一格的交互是**一颗键**:工作台自己起 `claude setup-token`、替她把授权链接用默认浏览器打开,
-   * 她在浏览器里用自己的账号授权一次(账号密码工作台一个字都不经手),命令打印出来的长期密钥
-   * 直接进 0600 的凭据文件,随后立刻采一轮 —— 格子就从「未接入」变成实时。
+   * 维护者原话:「你得考虑产品化啊,你不说我咋知道要咋弄啊。」—— 用的人不写代码。
+   * 所以这一格的交互是**一颗键**:工作台开一扇窗口跑 Claude 自己的授权(与「登录 X」同一副骨架),
+   * 她在浏览器里用自己的账号授权一次、把页面给的那串码粘进窗口(账号密码与码工作台一个字都不经手),
+   * 回执文件里出现的长期密钥直接进 0600 的凭据文件,随后立刻采一轮 —— 格子就从「未接入」变成实时。
    *
    * 只留**一次**在飞:重复点「接上」顶掉上一次(同 Kimi 那条登录路的老规矩:
    * 上一个窗口她可能已经关了,不该把人锁死)。
@@ -8668,13 +8669,13 @@ export async function startWorkbenchServer(
     }
 
     /**
-     * **Claude 额度一键接上**(2026-10-03,卡「不让用户知道什么叫 setup-token」):
+     * **Claude 额度一键接上**(2026-10-03,卡「不让用户知道什么叫 setup-token」;2026-11-25 改走「窗口 + 回执文件」):
      *
-     *   POST /quota/connect/claude         → 起一次:开浏览器让她用 Claude 账号授权,拿到长期密钥直接存
+     *   POST /quota/connect/claude         → 起一次:开一扇窗口跑 Claude 自己的授权,密钥从回执里收进凭据库
      *   GET  /quota/connect/claude         → 这一次走到哪了(界面每两秒问一次,同 Kimi 那条登录路)
-     *   POST /quota/connect/claude/cancel  → 放弃:把子进程杀干净,状态回「没在接」
+     *   POST /quota/connect/claude/cancel  → 放弃:收掉那扇窗,状态回「没在接」
      *
-     * 门与写凭据一致:**真起进程、真写密钥只认回环**(它在这台机器上弹浏览器、往家目录里写 0600 的文件);
+     * 门与写凭据一致:**真写脚本、真开窗口、真写密钥只认回环**;
      * 读进度 `trusted` 就够 —— 里面只有状态和一句人话,**一个字节的密钥都没有**(用例 grep 回包)。
      */
     if (path === '/quota/connect/claude' || path === '/quota/connect/claude/cancel') {
@@ -8705,7 +8706,7 @@ export async function startWorkbenchServer(
         ...claudeConnect,
         save: async token => await saveClaudeSetupToken(token),
       })
-      // 没装那条命令行时这一下就已经是终局(如实说那一句,一次 spawn 都没做)。
+      // 没装那一份时这一下就已经是终局(如实说那一句,一份脚本都不写)。
       const started = claudeConnectRun.progress()
       if (started.state === 'failed') { claudeConnectLast = started; claudeConnectRun = undefined }
       sendJson(res, 200, started)
@@ -16609,7 +16610,12 @@ export async function startWorkbenchServer(
           title: codeOpt?.title ?? chatOpt?.title ?? family,
           family,
           card: false,
-          installed: fact === undefined ? undefined : fact.found,
+          /*
+           * ★ 装没装不能只问命令行(2026-11-23,手机 @Claude 误报「没装」):Claude 2.1.330 起 CLI 挪进
+           * 版本目录底下的构建哈希子目录,探测可能探不到;Kimi 的机器也常没装 Kimi Code CLI。
+           * 「命令行在」或「App 在」都算装了;两者都没才是 `false`(真没装,拦截照旧)。
+           */
+          installed: fact === undefined ? undefined : (fact.found || appInstalledNow(family as AgentDispatchFamily)),
           login: fact?.login ?? 'unknown',
           quota: balance?.level ?? 'unknown',
           ...(balance?.text === undefined ? {} : { quota_text: balance.text }),
@@ -16971,7 +16977,12 @@ export async function startWorkbenchServer(
        */
       const requestFacts: string[] = []
       if (typeof raw.assignee === 'string' && raw.assignee !== '' && raw.assignee !== 'dsh') {
-        requestFacts.push(`这条请求点了名「${raw.assignee}」(@ 选的或电话里填的)——她点名的那家就是要办事的那家`)
+        /*
+         * to 照填这个 id(2026-11-25 真机):只给家名不给 id 时,模型会照着提示词里名片 id 的例子
+         * 自己拼一个「agent:me:kimi」出来 —— 板上没这张名片,执行层只能回「不认识这只手」。
+         * 点名是结构化事实,不是让模型再猜一次的谜面;id 直接给它。
+         */
+        requestFacts.push(`这条请求点了名「${raw.assignee}」(@ 选的或电话里填的)——她点名的那家就是要办事的那家;dispatch 的 to 照填「${raw.assignee}」这个 id,不要自己拼`)
       }
       if (tasks === undefined) { sendJson(res, 404, { error: '任务看板未启用' }); return }
       if (composer !== undefined) {

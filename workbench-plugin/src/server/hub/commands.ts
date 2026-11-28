@@ -82,9 +82,22 @@ export function resolveHand(raw: unknown, hands: readonly HubHand[]): HubHand | 
   const byId = hands.find(one => one.id === wanted || one.id === wanted.toLowerCase())
   if (byId !== undefined) return byId
   const name = normName(wanted)
-  return hands.find(one => normName(one.title) === name)
+  const found = hands.find(one => normName(one.title) === name)
     // 只说家名(「Claude」「kimi」)时认那一家本身,不认挂在它名下的名片。
     ?? hands.find(one => !one.card && one.family === name)
+  if (found !== undefined) return found
+  /*
+   * 模型有时把家名拼进名片 id 的格式里(2026-11-25 真机:手机 @ 点了 Kimi,模型出
+   * `agent:me:kimi` —— 板上没这张名片,整串认不出)。整串都认不出时,拿「:」最后一段
+   * 按同一套再认一遍;还认不出才算不认识。
+   */
+  const tail = wanted.includes(':') ? wanted.split(':').at(-1) : undefined
+  if (tail === undefined || tail.trim() === '') return undefined
+  const tailById = hands.find(one => one.id === tail || one.id === tail.toLowerCase())
+  if (tailById !== undefined) return tailById
+  const tailName = normName(tail)
+  return hands.find(one => normName(one.title) === tailName)
+    ?? hands.find(one => !one.card && one.family === tailName)
 }
 
 function str(raw: unknown, max = 400): string | undefined {

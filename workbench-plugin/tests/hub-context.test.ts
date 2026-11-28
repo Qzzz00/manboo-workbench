@@ -13,7 +13,8 @@ function card(id: string, title: string, status: string, minutesAgo: number, ext
 }
 
 const HANDS: HubHand[] = [
-  { id: 'claude', title: 'Claude', family: 'claude', card: false, installed: true, login: 'no', quota: 'ok', running: 0, ok: true, code: true },
+  // login:'no' 时选项表的 code 格必然不行(命令行没登录改不了文件),这两个一起来 —— 但聊天的活走窗口,不看命令行。
+  { id: 'claude', title: 'Claude', family: 'claude', card: false, installed: true, login: 'no', quota: 'ok', running: 0, ok: true, code: false },
   { id: 'kimi', title: 'Kimi', family: 'kimi', card: false, installed: true, login: 'yes', quota: 'ok', quota_text: '本周还剩约 56%', running: 1, ok: true, code: true },
   { id: 'agent:me:k1', title: '小K(重生版)', family: 'kimi', card: true, installed: true, login: 'yes', quota: 'ok', running: 1, ok: true, code: true },
   { id: 'agent:me:g1', title: '小G', family: 'codex', card: true, installed: true, login: 'yes', quota: 'empty', quota_text: '额度用完了', running: 0, ok: true, code: true },
@@ -61,12 +62,21 @@ describe('buildContext:上下文包的取舍', () => {
 })
 
 describe('handUsable:派前核手的判据', () => {
-  it('登录过期 / 额度用完 / 没装 / 选项说不行 都不可用,并说出为什么', () => {
-    expect(handUsable(HANDS[0]!)).toEqual({ ok: false, why: 'Claude 登录过期了' })
+  it('没装 / 额度用完 / 选项说不行 不可用,并说出为什么', () => {
+    expect(handUsable({ ...HANDS[1]!, installed: false })).toEqual({ ok: false, why: 'Kimi 这台电脑上没装' })
     expect(handUsable(HANDS[1]!)).toEqual({ ok: true })
     expect(handUsable(HANDS[3]!)).toEqual({ ok: false, why: '小G 额度用完了' })
-    expect(handUsable({ ...HANDS[1]!, installed: false }).ok).toBe(false)
     expect(handUsable({ ...HANDS[1]!, ok: false, why: '这台读不到它的窗口' })).toEqual({ ok: false, why: 'Kimi 这台读不到它的窗口' })
+  })
+
+  it('★命令行登录过期不拦(2026-11-25,手机 @Claude 聊天派活误报「登录过期」):写代码的活由选项表 code 格拦(code:false),聊天的活走窗口不看命令行;登录状态照常渲染在行尾', () => {
+    // Claude:命令行没登录(login:'no')、改不了本机文件(code:false),但 App 窗口在(ok)—— 能接聊天活。
+    expect(handUsable(HANDS[0]!)).toEqual({ ok: true })
+    const text = renderContext(buildContext({ said: 'x', entrance: 'phone', now: NOW, says: [], tasks: [], goals: [], hands: [HANDS[0]!], widgets: [] }))
+    const line = text.split('\n').find(one => one.includes('「Claude」')) ?? ''
+    expect(line).toContain('可用')
+    expect(line).not.toContain('不可用')
+    expect(line).toContain('登录过期')
   })
 })
 

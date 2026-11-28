@@ -33,6 +33,11 @@ export interface HubHand {
   card: boolean
   /** 装没装;undefined = 查不出(不当成没装)。 */
   installed: boolean | undefined
+  /**
+   * 命令行登录事实(只有写了命令行接法的家才探得到)。**核手不拿它拦**(2026-11-25,手机 @Claude 聊天
+   * 派活误报「登录过期」):写代码的活由派活选项表的 code 格拦(`code:false`),聊天的活走窗口那只手,
+   * 命令行登没登不相干。行尾照常渲染,让模型看得见这个事实。
+   */
   login: 'yes' | 'no' | 'unknown'
   quota: 'ok' | 'low' | 'empty' | 'unknown'
   quota_text?: string
@@ -197,7 +202,13 @@ export function buildContext(input: {
 /** 这只手此刻能不能接活;不能就说清为什么(一句带名字)。 */
 export function handUsable(hand: HubHand): { ok: true } | { ok: false, why: string } {
   if (hand.installed === false) return { ok: false, why: `${hand.title} 这台电脑上没装` }
-  if (hand.login === 'no') return { ok: false, why: `${hand.title} 登录过期了` }
+  /*
+   * ★ 命令行登录过期不在这里拦(2026-11-25,手机 @Claude 派聊天活误报「登录过期」):
+   * 写代码的活,选项表的 code 格已经把命令行「没装 / 没登录」折进 `code:false`(dispatchChoice 的
+   * cliFacts 块),pickHand 的 needCode 自然跳过、点名拒「改不了本机文件」—— 这里再拦是冗余;
+   * 聊天的活走窗口那只手,命令行登没登不相干 —— 这里拦是误伤,模型读到的成文也会把能聊的手
+   * 说成「不可用」,连试都不试。
+   */
   if (hand.quota === 'empty') return { ok: false, why: `${hand.title} 额度用完了` }
   if (!hand.ok) return { ok: false, why: `${hand.title} ${hand.why ?? '这会儿派不出去'}` }
   return { ok: true }

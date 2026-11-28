@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * 理解中枢的执行器(设计第四、五节):一张工具表接到现有的手。
- * 派前核手(登录 / 额度 / 装没装 / 在不在跑);点名的不自动换人;换手只在派发口一处
+ * 派前核手(装没装 / 额度 / 选项表说不行;命令行登录只经选项表 code 格拦写代码的活,不拦聊天);点名的不自动换人;换手只在派发口一处
  * (中枢只派一下、失败如实说并建议下一只,真换手由派发口按执行记录兜底);
  * 改派永不改名;补话先落卡再捎。每条结果 {ok, did, why?, next?}。
  */
@@ -15,7 +15,8 @@ const NOW = Date.parse('2026-10-28T09:40:00+08:00')
 const iso = new Date(NOW).toISOString()
 
 const HANDS: HubHand[] = [
-  { id: 'claude', title: 'Claude', family: 'claude', card: false, installed: true, login: 'no', quota: 'ok', running: 0, ok: true, code: true, recommended: true },
+  // login:'no' 时选项表的 code 格必然不行(命令行没登录改不了文件),这两个一起来 —— 但聊天的活走窗口,不看命令行。
+  { id: 'claude', title: 'Claude', family: 'claude', card: false, installed: true, login: 'no', quota: 'ok', running: 0, ok: true, code: false, recommended: true },
   { id: 'kimi', title: 'Kimi', family: 'kimi', card: false, installed: true, login: 'yes', quota: 'ok', running: 0, ok: true, code: true },
   { id: 'codex', title: 'Codex', family: 'codex', card: false, installed: true, login: 'yes', quota: 'ok', running: 0, ok: true, code: true },
   { id: 'agent:me:k1', title: '小K(重生版)', family: 'kimi', card: true, installed: true, login: 'yes', quota: 'ok', running: 1, ok: true, code: true },
@@ -85,16 +86,24 @@ describe('dispatch', () => {
     expect(h.calls.some(one => one.startsWith('dispatch'))).toBe(false)
     expect(r).toMatchObject({ ok: false, card_id: 't-new1' })
     expect(r!.why).toContain('额度用完')
-    expect(r!.next).toMatch(/换.*(Kimi|Codex|小K)/u)
+    // 聊天活的「下一只」不再跳过命令行没登录的 Claude(它走窗口接聊天活没问题)。
+    expect(r!.next).toMatch(/换.*(Claude|Kimi|Codex|小K)/u)
   })
 
-  it('没点名:挑可用的(跳过登录过期的默认推荐);派发失败换下一只', async () => {
+  it('没点名:默认推荐的 Claude 命令行登录过期不拦聊天活,照挑;派发失败换下一只', async () => {
     let tries = 0
     const h = fakeHands({ dispatch: async (_id, input) => { tries += 1; return tries === 1 ? { ok: false, note: `${input.to} 起不来` } : { ok: true } } })
     const [r] = await run([{ name: 'dispatch', new: { title: '查国庆放假' }, text: '查一下国庆放假多少天' }], h)
     expect(r).toMatchObject({ ok: true })
     expect(r!.who).not.toBe('Claude')
     expect(tries).toBe(2)
+  })
+
+  it('★点名的手命令行登录过期:聊天活照派(2026-11-25,手机 @Claude 派活误报「登录过期」;登录门只拦写代码的活)', async () => {
+    const h = fakeHands()
+    const [r] = await run([{ name: 'dispatch', new: { title: '新加坡近 7 日天气' }, text: '查一下新加坡近 7 日天气', to: 'claude' }], h)
+    expect(h.calls).toEqual(['create 新加坡近 7 日天气 status=todo who=claude', 'dispatch t-new1 to=claude'])
+    expect(r).toMatchObject({ ok: true, who: 'Claude' })
   })
 
   it('已有卡正在同一只手上跑:也不再派第二路,建议补一句', async () => {
@@ -148,13 +157,20 @@ describe('reassign:同卡换人,永不改名', () => {
     expect(r!.ok).toBe(true)
   })
 
-  it('改给的那只手不行:不动卡,说为什么 + 下一只', async () => {
+  it('改给的那只手不行(额度用完):不动卡,说为什么 + 下一只', async () => {
     const h = fakeHands()
-    const [r] = await run([{ name: 'reassign', card_id: 't-ea1e8702', to: 'claude', restart: true }], h)
+    const [r] = await run([{ name: 'reassign', card_id: 't-ea1e8702', to: 'agent:me:g1', restart: true }], h)
     expect(h.calls).toEqual([])
     expect(r!.ok).toBe(false)
-    expect(r!.why).toContain('登录过期')
+    expect(r!.why).toContain('额度用完')
     expect(r!.next).toBeDefined()
+  })
+
+  it('★改给的那只手只是命令行登录过期:聊天活照改派(2026-11-25;登录门只拦写代码的活,聊天走窗口不看命令行)', async () => {
+    const h = fakeHands()
+    const [r] = await run([{ name: 'reassign', card_id: 't-ea1e8702', to: 'claude', restart: true }], h)
+    expect(h.calls).toEqual(['reassign t-ea1e8702 to=claude family=claude'])
+    expect(r).toMatchObject({ ok: true, card_id: 't-ea1e8702', who: 'Claude' })
   })
 })
 
@@ -372,7 +388,7 @@ describe('挪状态按 statusPathTo 逐格走(卡「中枢挪状态按最短路�
 })
 
 describe('user_layer_fix:派前核手;换手归派发口,中枢只派一下', () => {
-  it('默认推荐的 Claude 登录过期 → 跳过,交给下一只能改本机文件的', async () => {
+  it('默认推荐的 Claude 改不了本机文件(命令行登录过期 → 选项表 code 格不行)→ 跳过,交给下一只', async () => {
     const h = fakeHands()
     const [r] = await run([{ name: 'user_layer_fix', said: '随手记的提示语改成「记一笔」', widget: 'quick-note' }], h)
     expect(h.calls).toEqual(['ulfix to=kimi'])
@@ -389,12 +405,12 @@ describe('user_layer_fix:派前核手;换手归派发口,中枢只派一下', ()
     expect(r!.next).toMatch(/换.*Codex/u)
     expect(r!.card_id).toBe('t-ul1')
   })
-  it('点名的手不行:不换,说为什么', async () => {
+  it('点名的手改不了本机文件(命令行登录过期 → code:false):不换,说为什么', async () => {
     const h = fakeHands()
     const [r] = await run([{ name: 'user_layer_fix', said: 'x', to: 'claude' }], h)
     expect(h.calls).toEqual([])
     expect(r!.ok).toBe(false)
-    expect(r!.why).toContain('登录过期')
+    expect(r!.why).toContain('改不了本机文件')
   })
 })
 

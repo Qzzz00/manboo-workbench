@@ -29,6 +29,31 @@ describe('parseCommands:按上下文包核指向', () => {
     expect(got.rejected).toEqual([])
   })
 
+  /*
+   * ★ 2026-11-25 真机:手机 @ 点了 Kimi,点名事实对(「点了名「kimi」」),模型却把 to 编成名片格式的
+   * 「agent:me:kimi」—— 板上没这张名片,整串认不出就拒了(「不认识这只手」)。整串认不出时,
+   * 拿最后一段再认一遍;名片 id 精确命中照旧优先(上面那条)。
+   */
+  it('模型把家名拼成名片式 id(agent:me:kimi)也认得出那一家;名片精确 id 照旧优先', () => {
+    const kimiCtx = buildContext({
+      said: '', entrance: 'phone', now: NOW, says: [], widgets: [], tasks: [], goals: [],
+      hands: [
+        { id: 'kimi', title: 'Kimi', family: 'kimi', card: false, installed: true, login: 'yes', quota: 'ok', running: 0, ok: true, code: false },
+        ...HANDS,
+      ],
+    })
+    const got = parseCommands({ commands: [{ name: 'dispatch', new: { title: '查一下天气' }, to: 'agent:me:kimi' }] }, kimiCtx)
+    expect(got.rejected).toEqual([])
+    expect(got.commands[0]).toMatchObject({ name: 'dispatch', to: 'kimi' })
+    // 名片自己的 id 精确命中时还是那张名片,不被这段兜底抢走。
+    const cardFirst = parseCommands({ commands: [{ name: 'dispatch', new: { title: '查一下天气' }, to: 'agent:me:k1' }] }, kimiCtx)
+    expect(cardFirst.commands[0]).toMatchObject({ name: 'dispatch', to: 'agent:me:k1' })
+    // 最后一段也认不出的,照旧拒。
+    const stillNo = parseCommands({ commands: [{ name: 'dispatch', new: { title: '查一下天气' }, to: 'agent:me:nobody' }] }, kimiCtx)
+    expect(stillNo.commands).toEqual([])
+    expect(stillNo.rejected[0]?.why).toBe('不认识「agent:me:nobody」这只手')
+  })
+
   it('板上没有的卡号、不认识的手、不认识的状态:单条拒,写明为什么;其余照收', () => {
     const got = parseCommands({ commands: [
       { name: 'cancel', card_id: 't-deadbeef' },

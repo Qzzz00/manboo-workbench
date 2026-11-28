@@ -7,6 +7,10 @@
  *
  * 外加「账号」那一格里显示的到底是什么(名字 / 平台 / 最近一条笔记日期 / 进行中事项数),
  * 以及**做产品模板下一个字没变**。
+ *
+ * 2026-11-28 自媒体布局重建之后,这一份改用**冻结的旧起步层布局**当夹具(`loadLegacyOpsLayoutTemplate`):
+ * 它测的是排布机制与各格自己的行为,不是起步层长什么样;新起步层长什么样见 client-ops-stage-20261128
+ * 与 server-templates。
  */
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure, render, screen, waitFor } from '@testing-library/react'
@@ -16,12 +20,12 @@ import { WorkbenchOverlay, type MinimalWebSocket, type WorkbenchOverlayProps } f
 import { createWorkbenchStore } from '../src/client/store.ts'
 import type { TemplateStateView, WorkbenchState } from '../src/protocol.ts'
 import { PRODUCT_TEMPLATE, DEFAULT_MODULE_TITLES } from '../src/templates.ts'
-import { loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
+import { loadLegacyOpsLayoutTemplate } from './helpers/starterLayer.ts'
 import { templateStateView } from '../src/server/templateStore.ts'
 import { TOPIC_STAGES } from '../src/protocol.ts'
 import { TOPIC_OTHERS_LANE } from '../src/client/TodoModule.tsx'
 import { UNUSED_STANDARD_PROPS } from './helpers/standardProps.ts'
-const OPS_TEMPLATE = await loadStarterLayoutTemplate()
+const OPS_TEMPLATE = await loadLegacyOpsLayoutTemplate()
 const OPS_STAGES = OPS_TEMPLATE.board_lanes
 
 configure({ asyncUtilTimeout: 5_000 })

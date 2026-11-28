@@ -140,13 +140,14 @@ describe('句子 → 动作草案', () => {
 })
 
 describe('复述用他看得见的那几个字', () => {
-  it('运营模板下,项目区在复述里叫「账号」', () => {
+  // 2026-11-28 自媒体布局重建:运营模板里项目区那格改叫「协作区」(装的就是协作区,原来叫「账号」名不副实)。
+  it('运营模板下,项目区在复述里叫「协作区」', () => {
     const result = parseLayoutWords('把消耗数据挪到项目区下面', {
       orientation: 'landscape',
       titleOf: id => templateModuleTitle(OPS_TEMPLATE, id),
     })
     if (!result.ok) throw new Error(result.reason)
-    expect(result.restate).toContain('账号')
+    expect(result.restate).toContain('协作区')
     expect(result.restate).not.toContain('项目区')
   })
 

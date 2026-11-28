@@ -1,0 +1,251 @@
+/**
+ * 重建后的自媒体模板(起步层 `user-layer/起步/布局/ops.json`,2026-11-28)在横屏上真的这样铺:
+ *
+ *   左栏应用 │ 中间大区 = 内容流水线(上面一排切换:内容流水线 | 窗口槽) │ 右侧栏 = 数据复盘 / 发布计划
+ *   底部一排 = 随手记 / 素材管理;协作区、今天的待办、消耗数据、余额 默认收起(工具条里找得到)。
+ *
+ * 维护者拍板的三条在这里各有用例:
+ * ① 窗口槽按需出现 —— 流水线露着时窗口槽按「收起」处理(壳里撤窗、清矩形),点左栏应用先切回窗口槽再切窗;
+ * ② 协作区收起,从悬浮窗「在协作区查看」照样打开(全屏那一层不挂在项目区那格上);
+ * ③ 做产品模板一个像素不变 —— 见 client-product-guard-20261128 与 layout-stage-region-20261128。
+ */
+import '@testing-library/jest-dom/vitest'
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WorkbenchOverlay, type MinimalWebSocket, type WorkbenchOverlayProps } from '../src/client/Workbench.tsx'
+import { createWorkbenchStore } from '../src/client/store.ts'
+import { STAGE_SWITCH_LABEL } from '../src/client/pipelineModel.ts'
+import type { TaskView, TemplateStateView, WorkbenchState } from '../src/protocol.ts'
+import { templateStateView } from '../src/server/templateStore.ts'
+import { loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
+import { UNUSED_STANDARD_PROPS } from './helpers/standardProps.ts'
+
+const OPS = await loadStarterLayoutTemplate()
+
+configure({ asyncUtilTimeout: 5_000 })
+
+const REAL_WIDTH = window.innerWidth
+const REAL_HEIGHT = window.innerHeight
+
+function setViewport(width: number, height: number): void {
+  Object.defineProperty(window, 'innerWidth', { value: width, configurable: true, writable: true })
+  Object.defineProperty(window, 'innerHeight', { value: height, configurable: true, writable: true })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+}
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  setViewport(REAL_WIDTH, REAL_HEIGHT)
+  window.history.replaceState(null, '', '/')
+})
+
+function fakeWebSocket(): (url: string) => MinimalWebSocket {
+  return () => ({ onmessage: null, onclose: null, close: () => {} })
+}
+
+const AT = '2026-11-28T10:00:00.000Z'
+
+function topic(id: string, title: string, over: Partial<TaskView> = {}): TaskView {
+  return {
+    id, title, status: 'todo', kind: 'topic', source: { kind: 'manual' }, created_at: AT, updated_at: AT, ...over,
+  } as TaskView
+}
+
+function opsState(over: Partial<WorkbenchState> = {}): WorkbenchState {
+  const template: TemplateStateView = templateStateView(OPS, { butlerCwd: '/Users/example/运营', hasBackup: true })
+  return {
+    agents: [{ id: 'dsh', online: true, connected: true, waiting: 0, running: 0 }],
+    sessions: [],
+    quota: {},
+    now: '2026-11-28T10:00:00+08:00',
+    stale: false,
+    dock: { stack: [{ key: 'codex', label: 'ChatGPT', running: true, current: true }] },
+    template,
+    tasks: {
+      tasks: [
+        topic('t1', '手搓 DeepSeek 第三期', { stage: '灵感' }),
+        topic('t2', '金毛的一天', { stage: '发布', planned_at: '2026-11-28' }),
+      ],
+      sprints: [], modules: [], project_meta: [],
+    },
+    layout: {
+      modules: OPS.portrait.map(m => ({ ...m })),
+      butler: { corner: 'br', min: true },
+      landscape: { modules: OPS.landscape.map(m => ({ ...m })) },
+    },
+    ...over,
+  } as WorkbenchState
+}
+
+type Call = { url: string, body: unknown }
+
+function props(state: WorkbenchState, calls: Call[] = []): WorkbenchOverlayProps {
+  const instance = createWorkbenchStore().create()
+  const workspaceState = {
+    items: [], phase: 'ready', archivedSessionIds: [], state: 'idle', error: null,
+    baselinesReady: true, recentWorkspaceId: undefined,
+  }
+  const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      calls.push({ url: String(url), body: init.body === undefined ? undefined : JSON.parse(String(init.body)) })
+      return { ok: true, json: async () => ({ ok: true }) }
+    }
+    if (String(url).endsWith('/state')) return { ok: true, json: async () => state }
+    return { ok: true, json: async () => ({}) }
+  }) as unknown as typeof fetch
+  return {
+    useStore: selector => selector(instance.getSnapshot()),
+    actions: instance.actions,
+    useWorkspaces: selector => selector(workspaceState as never),
+    useSessions: selector => selector({} as never),
+    ...UNUSED_STANDARD_PROPS,
+    openWorkspace: async () => {},
+    openSession: () => {},
+    serviceFetch: fetchImpl,
+    servicePollMs: 0,
+    serviceWebSocket: fakeWebSocket(),
+  }
+}
+
+async function renderLandscape(state: WorkbenchState, calls: Call[] = []): Promise<void> {
+  setViewport(2560, 1440)
+  render(<WorkbenchOverlay {...props(state, calls)} />)
+  await screen.findByRole('heading', { name: '工作台' })
+  await waitFor(() => expect(document.querySelector('.ben-wb__land-stage')).not.toBeNull())
+}
+
+function regionTitles(selector: string): string[] {
+  const region = document.querySelector(selector)
+  if (region === null) return []
+  return [...region.querySelectorAll('.ben-wb__ttl')].map(node => node.textContent ?? '')
+}
+
+function stage(): HTMLElement {
+  return document.querySelector('.ben-wb__land-stage') as HTMLElement
+}
+
+describe('新起步层 · 自媒体横屏', () => {
+  it('中间大区默认是内容流水线;上面一排切换:内容流水线 | 窗口槽', async () => {
+    await renderLandscape(opsState())
+    expect(stage().dataset.stageOwner).toBe('pipeline')
+    expect(stage().querySelector('.ben-wb__pipeline')).not.toBeNull()
+    const tabs = within(screen.getByRole('tablist', { name: STAGE_SWITCH_LABEL })).getAllByRole('tab')
+    expect(tabs.map(tab => tab.textContent)).toEqual(['内容流水线', '窗口槽'])
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
+    expect(regionTitles('.ben-wb__land-stage')).toEqual(['内容流水线'])
+  })
+
+  it('流水线露着时窗口槽不挂(原生窗不会盖在流水线上)', async () => {
+    await renderLandscape(opsState())
+    expect(screen.queryByRole('heading', { name: '窗口槽' })).toBeNull()
+  })
+
+  it('切到「窗口槽」:槽回来、流水线让开;切回来又是流水线', async () => {
+    await renderLandscape(opsState())
+    fireEvent.click(screen.getByRole('tab', { name: '窗口槽' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '窗口槽' })).toBeInTheDocument())
+    expect(stage().querySelector('.ben-wb__pipeline')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: '内容流水线' }))
+    await waitFor(() => expect(stage().querySelector('.ben-wb__pipeline')).not.toBeNull())
+    expect(screen.queryByRole('heading', { name: '窗口槽' })).toBeNull()
+  })
+
+  it('流水线里就是看板上的选题,按四态落列', async () => {
+    await renderLandscape(opsState())
+    const cols = [...stage().querySelectorAll<HTMLElement>('.ben-wb__pipeline-col')]
+    expect(within(cols[0]!).getByText('手搓 DeepSeek 第三期')).toBeInTheDocument()
+    expect(within(cols[2]!).getByText('金毛的一天')).toBeInTheDocument()
+  })
+
+  it('右侧栏:数据复盘 / 发布计划;底部一排:随手记 / 素材管理', async () => {
+    await renderLandscape(opsState())
+    expect(regionTitles('.ben-wb__land-side')).toEqual(['数据复盘', '发布计划'])
+    expect(regionTitles('.ben-wb__land-deck')).toEqual(['随手记', '素材管理'])
+  })
+
+  it('协作区 / 今天的待办 / 消耗数据 / 余额 默认收起(工具条里点得回来,不是删掉)', async () => {
+    await renderLandscape(opsState())
+    const bar = screen.getByRole('group', { name: '已收起的模块' })
+    for (const title of ['协作区', '今天的待办', '消耗数据', '余额 / 额度']) {
+      expect(within(bar).getByRole('button', { name: `${title} 展开` })).toBeInTheDocument()
+    }
+  })
+
+  it('左栏应用栏还在(窗口槽这一格没收起,只是不常驻中间)', async () => {
+    await renderLandscape(opsState())
+    expect(document.querySelector('.ben-wb__land-rail')).not.toBeNull()
+  })
+})
+
+describe('壳里:流水线露着 = 窗口槽让位(同收起)', () => {
+  function stubRect(): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 200, y: 80, width: 1500, height: 900, top: 80, left: 200, right: 1700, bottom: 980, toJSON() {},
+    } as DOMRect)
+  }
+
+  it('一打开就撤窗、清矩形(同窗口槽被收起那条路)', async () => {
+    window.history.replaceState(null, '', '/?ben-workbench=app')
+    stubRect()
+    const calls: Call[] = []
+    await renderLandscape(opsState(), calls)
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/unsnap'))).toBe(true))
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/slot/rect')
+      && JSON.stringify(c.body) === JSON.stringify({ rect: null, source: 'app' }))).toBe(true))
+  })
+
+  it('在左栏点一个应用:先切到窗口槽、报矩形,再 /dock/switch(顺序不能反)', async () => {
+    window.history.replaceState(null, '', '/?ben-workbench=app')
+    stubRect()
+    const calls: Call[] = []
+    await renderLandscape(opsState(), calls)
+    const tabButton = document.querySelector('.ben-wb__land-rail .ben-wb__dock-tab button') as HTMLButtonElement
+    fireEvent.click(tabButton)
+    await waitFor(() => expect(screen.getByRole('heading', { name: '窗口槽' })).toBeInTheDocument())
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/dock/switch'))).toBe(true))
+    const switchAt = calls.findIndex(c => c.url.endsWith('/dock/switch'))
+    const rectAt = calls.findIndex(c => c.url.endsWith('/slot/rect') && (c.body as { rect?: unknown }).rect !== null)
+    expect(rectAt).toBeGreaterThanOrEqual(0)
+    expect(rectAt).toBeLessThan(switchAt)
+    expect(calls[switchAt]?.body).toEqual({ app: 'codex' })
+  })
+
+  it('已经在窗口槽:点应用直接 /dock/switch(不绕路)', async () => {
+    window.history.replaceState(null, '', '/?ben-workbench=app')
+    stubRect()
+    const calls: Call[] = []
+    await renderLandscape(opsState(), calls)
+    fireEvent.click(screen.getByRole('tab', { name: '窗口槽' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '窗口槽' })).toBeInTheDocument())
+    const before = calls.length
+    fireEvent.click(document.querySelector('.ben-wb__land-rail .ben-wb__dock-tab button') as HTMLButtonElement)
+    await waitFor(() => expect(calls.slice(before).some(c => c.url.endsWith('/dock/switch'))).toBe(true))
+  })
+})
+
+describe('协作区收起后,悬浮窗「在协作区查看」照样打开', () => {
+  it('点「在协作区查看」→ 协作区全屏那一层出来(它不挂在项目区那格上)', async () => {
+    const state = opsState({
+      collab_enabled: true,
+      running: {
+        scope: 'classified_business_tasks', count: 1, observed_count: 1,
+        items: [{ key: 'task:a', agent: 'codex', task_id: 'a', text: '接续原会话', role: 'business' }], excluded: [],
+      },
+      tasks: {
+        tasks: [{ id: 'a', title: '接续原会话', status: 'doing', assignee: 'codex', source: { kind: 'manual' }, created_at: AT, updated_at: AT }],
+        sprints: [], modules: [], project_meta: [],
+      },
+      layout: {
+        modules: OPS.portrait.map(m => ({ ...m })),
+        butler: { corner: 'br', min: false },
+        landscape: { modules: OPS.landscape.map(m => ({ ...m })) },
+      },
+    } as Partial<WorkbenchState>)
+    await renderLandscape(state)
+    expect(OPS.landscape.find(m => m.id === 'projects')?.hidden).toBe(true)
+    fireEvent.click(await screen.findByRole('button', { name: '在协作区查看 接续原会话' }))
+    expect(await screen.findByRole('dialog', { name: '协作区全屏' })).toBeInTheDocument()
+  })
+})

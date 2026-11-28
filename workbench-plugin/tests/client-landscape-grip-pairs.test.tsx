@@ -13,6 +13,10 @@
  * 这一份数的是**个数**:横屏下 `.ben-wb__split` 的根数恰好等于相邻关系的条数,
  * 而 `.ben-wb__mod-handle` 一根都没有。竖屏那一版一根都不能少 —— 那里模块底边那根
  * 抓手就是那条边界本身,是唯一的调高入口。
+ *
+ * 2026-11-28 自媒体布局重建之后,这一份改用**冻结的旧起步层布局**当夹具(`loadLegacyOpsLayoutTemplate`):
+ * 它测的是排布机制与各格自己的行为,不是起步层长什么样;新起步层长什么样见 client-ops-stage-20261128
+ * 与 server-templates。
  */
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure, render, screen, waitFor } from '@testing-library/react'
@@ -22,10 +26,10 @@ import { WorkbenchOverlay, type MinimalWebSocket, type WorkbenchOverlayProps } f
 import { createWorkbenchStore } from '../src/client/store.ts'
 import type { ProjectsState, TemplateStateView, WorkbenchState } from '../src/protocol.ts'
 import { PRODUCT_TEMPLATE, type WorkbenchTemplate } from '../src/templates.ts'
-import { loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
+import { loadLegacyOpsLayoutTemplate } from './helpers/starterLayer.ts'
 import { templateStateView } from '../src/server/templateStore.ts'
 import { UNUSED_STANDARD_PROPS } from './helpers/standardProps.ts'
-const OPS_TEMPLATE = await loadStarterLayoutTemplate()
+const OPS_TEMPLATE = await loadLegacyOpsLayoutTemplate()
 
 configure({ asyncUtilTimeout: 5_000 })
 

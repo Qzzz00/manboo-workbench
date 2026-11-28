@@ -103,47 +103,48 @@ describe('模板定义', () => {
     }
   })
 
-  it('运营横屏:右侧栏是 账号 / 待办事项 / 发布计划,底部是 数据复盘 / 随手记 / 素材管理', () => {
+  /**
+   * 2026-11-28 自媒体布局重建(维护者拍板):按她的生产流程重排 —— 中间大区是「内容流水线」,
+   * 窗口槽改成按需切换;协作区、今天的待办、消耗数据、余额默认收起;选题池那一格由流水线接替。
+   * 重建前那一份(选题池在右栏、复盘在底排)冻结在 tests/fixtures,只给测机制的用例当夹具。
+   */
+  it('运营横屏:中间大区是内容流水线,右侧栏是 数据复盘 / 发布计划,底部是 随手记 / 素材管理', () => {
     const shown = OPS_TEMPLATE.landscape.filter(m => m.hidden !== true)
+    expect(shown.filter(m => m.region === 'stage').map(m => m.id)).toEqual(['pipeline'])
     const side = shown.filter(m => m.id === 'projects' || m.region === 'side').map(m => m.id)
-    const deck = shown.filter(m => m.id !== 'slot' && m.id !== 'projects' && m.region !== 'side').map(m => m.id)
-    expect(side).toEqual(['projects', 'todo', 'today', 'publish'])
-    expect(deck).toEqual(['review', 'notes', 'files'])
+    const deck = shown.filter(m => m.region === 'deck').map(m => m.id)
+    expect(side).toEqual(['review', 'publish'])
+    expect(deck).toEqual(['notes', 'files'])
+    // 窗口槽没删、没收起:中间大区随时切回它,左栏应用栏跟着它在。
     expect(shown.some(m => m.id === 'slot')).toBe(true)
   })
 
-  it('运营横屏把消耗数据与余额收起(而不是删掉)——用户还能自己展开回来', () => {
-    const usage = OPS_TEMPLATE.landscape.find(m => m.id === 'usage')
-    const quota = OPS_TEMPLATE.landscape.find(m => m.id === 'quota')
-    expect(usage?.hidden).toBe(true)
-    expect(quota?.hidden).toBe(true)
+  it('运营横屏把协作区、今天的待办、消耗数据与余额收起(而不是删掉)——用户还能自己展开回来', () => {
+    for (const id of ['projects', 'today', 'usage', 'quota']) {
+      expect(OPS_TEMPLATE.landscape.find(m => m.id === id)?.hidden, id).toBe(true)
+    }
   })
 
-  /**
-   * 2026-09-21 第二张卡:竖屏不再沿用做产品那一份(上一版沿用是 Ben 定的"先做横屏",
-   * 记在交接第七节第 2 条的「已知缺口」里)。这三条钉的是那个缺口真的补上了。
-   */
+  it('选题池那一格不在运营排布里了(流水线接替它;不是选题的事项归协作区)', () => {
+    expect(OPS_TEMPLATE.landscape.some(m => m.id === 'todo')).toBe(false)
+    expect(OPS_TEMPLATE.portrait.some(m => m.id === 'todo')).toBe(false)
+  })
+
   it('运营竖屏不再等于做产品那一份', () => {
     expect(OPS_TEMPLATE.portrait).not.toEqual(PRODUCT_TEMPLATE.portrait)
   })
 
-  it('运营竖屏从上到下:窗口槽 → 账号 / 待办事项 / 发布计划 → 数据复盘 / 随手记 / 素材管理', () => {
+  it('运营竖屏从上到下:内容流水线 → 数据复盘 / 发布计划 → 随手记 / 素材管理', () => {
     const shown = OPS_TEMPLATE.portrait.filter(m => m.hidden !== true)
-    expect(shown.map(m => m.id)).toEqual(['slot', 'projects', 'todo', 'today', 'publish', 'review', 'notes', 'files'])
-    // 中间那三格在同一行、同一列 —— 整行竖排,不是三列并排(理由见 templates.ts 的取舍 1)。
-    const middle = shown.filter(m => m.row === 1)
-    expect(middle.map(m => m.id)).toEqual(['projects', 'todo', 'today', 'publish'])
-    expect(middle.every(m => m.col === 0)).toBe(true)
-    // 顺序与横屏右侧栏从上到下逐字一致(取舍 2)。
-    const side = OPS_TEMPLATE.landscape.filter(m => m.hidden !== true && (m.id === 'projects' || m.region === 'side'))
-    expect(side.map(m => m.id)).toEqual(middle.map(m => m.id))
+    expect(shown.map(m => m.id)).toEqual(['pipeline', 'review', 'publish', 'notes', 'files'])
+    expect(shown.filter(m => m.row === 1).map(m => m.id)).toEqual(['review', 'publish'])
+    expect(shown.filter(m => m.row === 2).map(m => m.id)).toEqual(['notes', 'files'])
   })
 
-  it('运营竖屏里消耗数据与余额也是收起(不是删掉)—— 上一版竖屏是展开着的', () => {
-    const usage = OPS_TEMPLATE.portrait.find(m => m.id === 'usage')
-    const quota = OPS_TEMPLATE.portrait.find(m => m.id === 'quota')
-    expect(usage?.hidden).toBe(true)
-    expect(quota?.hidden).toBe(true)
+  it('运营竖屏里窗口槽、协作区、今天的待办、消耗数据与余额都是收起(不是删掉)', () => {
+    for (const id of ['slot', 'projects', 'today', 'usage', 'quota']) {
+      expect(OPS_TEMPLATE.portrait.find(m => m.id === id)?.hidden, id).toBe(true)
+    }
   })
 
   it('竖屏三行的高度和是 100(同做产品那一份的口径)', () => {
@@ -202,7 +203,9 @@ describe('模板定义', () => {
   it('模块标题:模板没改就落回默认,两边都没有就原样回 id', () => {
     expect(templateModuleTitle(PRODUCT_TEMPLATE, 'files')).toBe('图谱')
     expect(templateModuleTitle(OPS_TEMPLATE, 'files')).toBe('素材管理')
-    expect(templateModuleTitle(OPS_TEMPLATE, 'projects')).toBe('账号')
+    // 2026-11-28:项目区那格在运营模板里是协作区(Agent 协作看板),不是账号列表 —— 名字跟着说实话。
+    expect(templateModuleTitle(OPS_TEMPLATE, 'projects')).toBe('协作区')
+    expect(templateModuleTitle(OPS_TEMPLATE, 'pipeline')).toBe('内容流水线')
     expect(templateModuleTitle(OPS_TEMPLATE, 'notes')).toBe(DEFAULT_MODULE_TITLES.notes)
     expect(templateModuleTitle(OPS_TEMPLATE, '没这个模块')).toBe('没这个模块')
     expect(templateModuleTitle(undefined, 'slot')).toBe('窗口槽')
@@ -606,7 +609,7 @@ describe('/state.template 那一块', () => {
     expect(view.project_word).toBe('账号')
     expect(view.project_empty_line).toBe('还没有账号,引导里会问。')
     expect(view.module_titles.files).toBe('素材管理')
-    expect(view.module_titles.projects).toBe('账号')
+    expect(view.module_titles.projects).toBe('协作区')
     expect(view.module_titles.notes).toBe('随手记')
     expect(view.asset_dirs?.脚本).toBe('/Users/x/运营/素材/脚本')
     expect(view.asset_dirs?.账号).toBe('/Users/x/运营/账号')

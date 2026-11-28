@@ -65,6 +65,25 @@ export async function loadStarterLayoutTemplate(id = 'ops'): Promise<WorkbenchTe
 }
 
 /**
+ * 重建前那一份起步层自媒体布局(2026-10-21 ~ 2026-11-27),冻结在 `tests/fixtures/`(2026-11-28 自媒体布局重建)。
+ *
+ * 只给「测机制、测小组件」的用例用:它们把运营模板当一份现成的夹具(选题池在右栏、复盘在底排、
+ * 项目区那格叫「账号」……),测的是那几格自己的行为,不是起步层长什么样。起步层**现在**长什么样,
+ * 由 server-templates / client-ops-stage-20261128 那几份对着真文件钉。皮肤仍读起步层那份 ops.css。
+ */
+export const LEGACY_OPS_LAYOUT_FILE = join(import.meta.dirname, '..', 'fixtures', 'ops-layout-legacy-20261021.json')
+
+export async function loadLegacyOpsLayoutTemplate(): Promise<WorkbenchTemplate> {
+  const text = readFileSync(LEGACY_OPS_LAYOUT_FILE, 'utf8')
+  const parsed = await parseLayoutTemplate('ops', text, async (name) => {
+    try { return readFileSync(join(STARTER_LAYOUTS_DIR, name), 'utf8') }
+    catch { return undefined }
+  })
+  if (!parsed.ok) throw new Error(`冻结的旧自媒体布局解析不过:${parsed.view.problem ?? ''}`)
+  return parsed.template
+}
+
+/**
  * 真实 startup 接线(2026-10-23,整包测试夹具收口):与 `src/index.ts` 起服务那三步同款 —
  * 建**真实 UserLayer 服务**(起步层 = 仓库里那一份真文件,不在夹具里另造 ops 配置)→
  * `ensure()`(布局缺才放)→ `scan()` 给快照打底 → 把 `product + 用户层快照` 注册进全局模板

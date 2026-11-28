@@ -466,6 +466,30 @@ describe('POST /layout', () => {
     expect((await post(url, '/layout', { layout })).status).toBe(400)
   })
 
+  // ── 2026-11-28 自媒体布局重建:中间大区可以归模板声明的一格(region:'stage'),新模块 pipeline。
+  //    同上那几条的规矩:只加不减,认不出的 region 照旧 400。
+  it('region=stage 与新模块 pipeline 原样落盘并读得回来(内容流水线占中间大区)', async () => {
+    const { url } = await serve()
+    const layout = {
+      modules: [{ id: 'pipeline', order: 0, basis_pct: 44, row: 0 }],
+      butler: { corner: 'br' as const, min: false },
+      landscape: {
+        modules: [
+          { id: 'slot', order: 0, basis_pct: 70, width_pct: 64 },
+          { id: 'pipeline', order: 1, basis_pct: 70, width_pct: 64, region: 'stage' },
+          { id: 'review', order: 2, region: 'side', side_pct: 60 },
+        ],
+      },
+    }
+
+    expect((await post(url, '/layout', { layout })).status).toBe(200)
+    const state = await (await fetch(`${url}/state`)).json() as WorkbenchState
+    expect(state.layout?.modules.map(m => m.id)).toEqual(['pipeline'])
+    const pipeline = state.layout?.landscape?.modules.find(m => m.id === 'pipeline')
+    expect(pipeline?.region).toBe('stage')
+    expect(pipeline?.width_pct).toBe(64)
+  })
+
   it('side_pct 越界 → 夹回 14–80(同客户端拖那根横把手的那一端)', async () => {
     const { url } = await serve()
     const base = {

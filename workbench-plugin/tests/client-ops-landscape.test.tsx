@@ -7,6 +7,10 @@
  * 这一份钉的是**看得见的东西**:哪几格在右侧栏、哪几格在底部、标题跟着模板换了没有、
  * 三个新模块里各自有什么。纯函数那一层在 client-publish-calendar / client-todo-lanes。
  *
+ * 2026-11-28 自媒体布局重建之后,这一份改用**冻结的旧起步层布局**当夹具(`loadLegacyOpsLayoutTemplate`):
+ * 它测的是区域渲染与各格自己的行为,不是起步层长什么样;新起步层长什么样见 client-ops-stage-20261128
+ * 与 server-templates。
+ *
  * 「做产品」那一支**一条断言都不该变** —— 同一份渲染路径,不给模板就是今天的样子,
  * 见最后一组。
  */
@@ -18,12 +22,12 @@ import { WorkbenchOverlay, type MinimalWebSocket, type WorkbenchOverlayProps } f
 import { createWorkbenchStore } from '../src/client/store.ts'
 import type { ProjectsState, TaskView, TemplateStateView, WorkbenchState } from '../src/protocol.ts'
 import { OPS_ASSET_DIRS, DEFAULT_MODULE_TITLES } from '../src/templates.ts'
-import { loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
+import { loadLegacyOpsLayoutTemplate } from './helpers/starterLayer.ts'
 import { TOPIC_STAGES } from '../src/protocol.ts'
 import { TOPIC_OTHERS_LANE } from '../src/client/TodoModule.tsx'
 import { templateStateView } from '../src/server/templateStore.ts'
 import { UNUSED_STANDARD_PROPS } from './helpers/standardProps.ts'
-const OPS_TEMPLATE = await loadStarterLayoutTemplate()
+const OPS_TEMPLATE = await loadLegacyOpsLayoutTemplate()
 const OPS_STAGES = OPS_TEMPLATE.board_lanes
 
 configure({ asyncUtilTimeout: 5_000 })

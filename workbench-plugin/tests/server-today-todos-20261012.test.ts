@@ -1,6 +1,10 @@
 // @vitest-environment node
 /**
  * 「今天的待办」服务端那一半(2026-10-12):模板里多一格、老布局只补这一格、`/state.today_todos` 只在自媒体模板出现。
+ *
+ * 2026-11-28 自媒体布局重建之后,这一份改用**冻结的旧起步层布局**当夹具(`loadLegacyOpsLayoutTemplate`):
+ * 它测的是排布机制与各格自己的行为,不是起步层长什么样;新起步层长什么样见 client-ops-stage-20261128
+ * 与 server-templates。
  */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,9 +18,9 @@ import { createWorkbenchService } from '../src/server/service.ts'
 import { createTasksService } from '../src/server/tasks.ts'
 import { addMissingTemplateModules, createTemplateService } from '../src/server/templateStore.ts'
 import { DEFAULT_MODULE_TITLES, PRODUCT_TEMPLATE } from '../src/templates.ts'
-import { loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
+import { loadLegacyOpsLayoutTemplate } from './helpers/starterLayer.ts'
 import { localDayOf } from '../src/todayTodos.ts'
-const OPS_TEMPLATE = await loadStarterLayoutTemplate()
+const OPS_TEMPLATE = await loadLegacyOpsLayoutTemplate()
 
 const NOW_SEC = Math.floor(Date.now() / 1000)
 const started: WorkbenchServer[] = []

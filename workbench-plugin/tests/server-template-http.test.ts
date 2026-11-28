@@ -195,7 +195,8 @@ describe('/state.template', () => {
     expect(state.template?.id).toBe('ops')
     expect(state.template?.project_word).toBe('账号')
     expect(state.template?.module_titles.files).toBe('素材管理')
-    expect(state.template?.module_titles.projects).toBe('账号')
+    // 2026-11-28 自媒体布局重建:项目区那格在运营模板里叫「协作区」(它装的就是协作区)。
+    expect(state.template?.module_titles.projects).toBe('协作区')
     expect(state.template?.board_lanes.length).toBe(8)
     expect(state.template?.web_apps?.map(app => app.label)).toEqual(['可灵', '小红书', '可画'])
     expect(state.template?.has_backup).toBe(true)

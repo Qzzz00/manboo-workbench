@@ -2023,7 +2023,7 @@ export function migrateLayoutModules(modules: readonly LayoutModule[]): LayoutMo
    * 2026-11-28(自媒体布局重建):`pipeline`(内容流水线)同样只有模板写得出来,算进这一串 ——
    * 不然一份只放了流水线的竖排会被当成旧存档,硬塞进项目区 / 消耗数据 / 余额那三格。
    */
-  if (sorted.some(module => ['todo', 'publish', 'review', 'pipeline'].includes(module.id))) {
+  if (sorted.some(module => ['todo', 'publish', 'review', 'pipeline', 'aicost'].includes(module.id))) {
     return sorted.map((module, order) => ({ ...module, order }))
   }
 

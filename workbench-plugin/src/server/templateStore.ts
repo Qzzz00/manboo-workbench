@@ -280,7 +280,7 @@ export function applyTemplateToLayout(layout: WorkbenchLayout, template: Workben
  * 读路径上**只补这几格**:按模板给的那一份插在它前一格后面,别的格(他挪过、拖过、收起过的)一个字不动;
  * 已经有了(哪怕收起着)原样返回。模板里没有的 id(做产品模板)不补。
  */
-export const TEMPLATE_ADDED_MODULE_IDS = ['today', 'pipeline'] as const
+export const TEMPLATE_ADDED_MODULE_IDS = ['today', 'pipeline', 'aicost'] as const
 
 export function addMissingTemplateModules(
   modules: readonly LayoutModule[], templateModules: readonly LayoutModule[],

@@ -91,10 +91,12 @@ import { decideWindowMode, postWindowMode, type ShellWindowMode } from './shellW
 // 第一次用的空态(2026-09-18):算在 emptyState.ts(纯函数、有单测),这里只负责把结论分发给各模块。
 import { emptyStateFor, type EmptyModule, type EmptyView } from './emptyState.ts'
 // 布局模板(2026-09-21):默认模块标题 + 三个新模块的组件。
-import { DEFAULT_MODULE_TITLES } from '../templates.ts'
+import { DEFAULT_MODULE_TITLES, DEFAULT_TEMPLATE_ID } from '../templates.ts'
 import { TodoModule as BuiltinTodoModule } from './TodoModule.tsx'
 import { TodayModule } from './TodayModule.tsx'
 import { PipelineModule } from './PipelineModule.tsx'
+import { AgendaModule } from './AgendaModule.tsx'
+import { AiCostModule } from './AiCostModule.tsx'
 import { STAGE_SWITCH_LABEL } from './pipelineModel.ts'
 import { MeNameProvider } from './meName.tsx'
 // 事务官要问的话、要批的事(2026-09-25,卡 M):DSH 原始界面上那颗「‹ 回工作台」、「事务官」标签上的气泡、系统通知点回来。
@@ -2289,6 +2291,40 @@ function WorkbenchOverlayInner({
         collectReady: feed.state.xhs_collect !== undefined,
       }
       return layerCell('todo', todoProps, () => <BuiltinTodoModule {...todoProps} />)
+    }
+
+    // 2026-11-29 自媒体布局第三回合:非缺省模板下这一格是「今日待办 · 目标」(三档 + 拖动排序 + 周 / 月目标)。
+    // 数据仍是看板事项本身;手机 / 早报 / 日结读的 today_todos 由服务端那一刀给,不受这一格影响。
+    if (id === 'today' && feed.state.template !== undefined && feed.state.template.id !== DEFAULT_TEMPLATE_ID) {
+      return (
+        <AgendaModule
+          key={module.id}
+          box={boxProps}
+          header={header}
+          headingId={headingId}
+          baseUrl={feed.baseUrl}
+          fetchImpl={serviceFetch ?? fetch}
+          tasks={feed.state.tasks?.tasks ?? []}
+          desk={feed.state.desk}
+          now={feed.state.now}
+        />
+      )
+    }
+
+    // 2026-11-29 自媒体布局第三回合:「AI 工具使用成本」看板(手动记账 + 3D 金字塔)。
+    if (id === 'aicost') {
+      return (
+        <AiCostModule
+          key={module.id}
+          box={boxProps}
+          header={header}
+          headingId={headingId}
+          baseUrl={feed.baseUrl}
+          fetchImpl={serviceFetch ?? fetch}
+          records={feed.state.desk?.cost ?? []}
+          now={feed.state.now}
+        />
+      )
     }
 
     // 2026-10-12 今天的待办(只在自媒体模板的排布里;读服务端切好的那一份,写走看板那三条路)。

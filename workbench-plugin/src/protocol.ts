@@ -3242,6 +3242,8 @@ export const LAYOUT_MODULE_IDS = [
   // 2026-11-28(自媒体布局重建):内容流水线 —— 选题按「构思 / 制作 / 发布 / 复盘」四态分列,点卡开指挥台。
   // 只进自媒体模板(横屏占中间大区,见 LayoutModule.region 的 'stage');同 today,老布局缺它时读路径按模板补。
   'pipeline',
+  // 2026-11-29 自媒体布局第三回合:「AI 工具使用成本」看板(手动记账 + 3D 金字塔;数据在 /state.desk.cost)。
+  'aicost',
 ] as const
 
 /**

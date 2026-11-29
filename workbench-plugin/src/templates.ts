@@ -172,6 +172,7 @@ export const DEFAULT_MODULE_TITLES: Readonly<Record<string, string>> = {
   today: '今天的待办',
   // 2026-11-28(自媒体布局重建):选题按四态分列的主区,只在自媒体模板里摆(做产品模板不出现)。
   pipeline: '内容流水线',
+  aicost: 'AI 工具成本',
 }
 
 /* ───────────────────────────── 做产品(vibecoding)───────────────────────────── */

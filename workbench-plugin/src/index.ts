@@ -1690,6 +1690,16 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
       return await response.json() as unknown
     },
     chat: async prompt => await (feedChat?.(prompt) ?? Promise.reject(new Error('模型服务还没接上'))),
+    // AI 日报按「他手上的工作」打分(2026-11-29 自媒体布局第三回合第 5 项):项目区在列项目 +
+    // 最近动过的在办选题 / 事项标题(只读看板与项目区那两份,不扫仓库、不另存数据)。
+    workContext: async () => ({
+      projects: (await projects.getProjectsState()).projects.map(project => project.name),
+      topics: (await tasks.list()).tasks
+        .filter(task => task.status !== 'done' && task.status !== 'canceled')
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+        .slice(0, 12)
+        .map(task => task.title),
+    }),
     tts: async text => await (feedTts?.(text) ?? Promise.reject(new Error('语音后端还没接上'))),
     /**
      * 账号档案(2026-09-22 卡 ③):资讯按**这个账号的定位 / 人群 / 风格**提炼成选题。

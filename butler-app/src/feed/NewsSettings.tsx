@@ -21,6 +21,25 @@ import { createNewsApi } from './newsApi';
 import { EMPTY_NEWS, type NewsConfig, type NewsView } from './newsModel';
 import type { AidjConfigPatch, AidjView } from './aidjModel';
 
+/**
+ * 「AI 日报」那一条领域偏好(2026-11-29 自媒体布局第三回合第 5 项):AI 早报按它 + 你在做的项目与最近的选题打分,
+ * 0 分不进早报。关注 / 不感兴趣都是**一句一句的话**(里面常带顿号、空格),所以一行一条,只按换行与分号拆。
+ * 「关注」空着 = 这条偏好不存在,AI 日报全收(与以前一样)。
+ */
+export const AIHOT_ID = 'aihot-daily';
+const AIHOT_KEYWORDS = `${AIHOT_ID}:keywords`;
+const AIHOT_EXCLUDES = `${AIHOT_ID}:excludes`;
+
+export function parsePhrases(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/[\n;；]+/)) {
+    const phrase = raw.trim();
+    if (phrase === '' || out.includes(phrase)) continue;
+    out.push(phrase);
+  }
+  return out;
+}
+
 /** `a,b、c` → `['a','b','c']`。中英文逗号、顿号、空格都当分隔符;空的丢掉、去重。 */
 export function parseKeywords(text: string): string[] {
   const out: string[] = [];
@@ -55,7 +74,12 @@ export function NewsSettings() {
       if (!result.ok) { setState('off'); setNote(result.error); return; }
       setView(result.data);
       setState('ready');
-      setDrafts(Object.fromEntries(result.data.config.interests.map(i => [i.project_id, i.keywords.join('、')])));
+      const aihot = result.data.config.interests.find(i => i.project_id === AIHOT_ID);
+      setDrafts({
+        ...Object.fromEntries(result.data.config.interests.map(i => [i.project_id, i.keywords.join('、')])),
+        [AIHOT_KEYWORDS]: (aihot?.keywords ?? []).join('\n'),
+        [AIHOT_EXCLUDES]: (aihot?.exclude_keywords ?? []).join('\n'),
+      });
     });
     void api.aidj().then((result) => {
       if (!alive) return;
@@ -97,6 +121,18 @@ export function NewsSettings() {
     const current = view.config.interests.find(i => i.project_id === projectId);
     if (current === undefined || JSON.stringify(current.keywords) === JSON.stringify(keywords)) return;
     void save({ interests: view.config.interests.map(i => (i.project_id === projectId ? { ...i, keywords } : i)) });
+  };
+
+  const saveAihot = () => {
+    const keywords = parsePhrases(drafts[AIHOT_KEYWORDS] ?? '');
+    const excludes = parsePhrases(drafts[AIHOT_EXCLUDES] ?? '');
+    const others = view.config.interests.filter(i => i.project_id !== AIHOT_ID);
+    // 两栏都空 = 这条偏好整条撤掉(全收,与以前一样);否则整条重写(不沿用旧的不感兴趣)。
+    const next = keywords.length === 0 && excludes.length === 0
+      ? others
+      : [...others, { project_id: AIHOT_ID, project_name: 'AI 日报', keywords, ...(excludes.length === 0 ? {} : { exclude_keywords: excludes }) }];
+    if (JSON.stringify(next) === JSON.stringify(view.config.interests)) return;
+    void save({ interests: next });
   };
 
   if (state === 'loading') return null;
@@ -203,9 +239,37 @@ export function NewsSettings() {
         </select>
       </p>
 
-      {config.interests.length === 0
+      <p className="ba-settings__line">
+        <span className="ba-settings__label">AI 日报 关注什么</span>
+        <textarea
+          className="ba-settings__input"
+          aria-label="AI 日报 关注什么"
+          rows={3}
+          placeholder="一行一条;空着就全收不筛"
+          value={drafts[AIHOT_KEYWORDS] ?? ''}
+          onChange={e => setDrafts(d => ({ ...d, [AIHOT_KEYWORDS]: e.target.value }))}
+          onBlur={saveAihot}
+        />
+      </p>
+      <p className="ba-settings__line">
+        <span className="ba-settings__label">AI 日报 不感兴趣</span>
+        <textarea
+          className="ba-settings__input"
+          aria-label="AI 日报 不感兴趣"
+          rows={3}
+          placeholder="一行一条;命中的不进早报"
+          value={drafts[AIHOT_EXCLUDES] ?? ''}
+          onChange={e => setDrafts(d => ({ ...d, [AIHOT_EXCLUDES]: e.target.value }))}
+          onBlur={saveAihot}
+        />
+      </p>
+      <p className="ba-settings__line ba-settings__dim">
+        AI 日报按这两栏 + 你在做的项目与最近的选题打分,0 分不进早报;模型接不上那天全收,早报里会标「今天没筛」。「关注」空着就全收,和以前一样。
+      </p>
+
+      {config.interests.filter(i => i.project_id !== AIHOT_ID).length === 0
         ? <p className="ba-settings__line ba-settings__dim">还没有项目。项目是在 Mac 的工作台上建的,建了这里就会出现。</p>
-        : config.interests.map(interest => (
+        : config.interests.filter(i => i.project_id !== AIHOT_ID).map(interest => (
           <p className="ba-settings__line" key={interest.project_id}>
             <span className="ba-settings__label">{interest.project_name} 关注什么</span>
             <input

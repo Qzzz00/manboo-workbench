@@ -27,6 +27,20 @@ import { feedItemId, normalizeUrl } from './feed.ts'
 /** 早报里那一组的 id / 名字(与项目组并列,排在最前)。 */
 export const AIHOT_PROJECT_ID = 'aihot-daily'
 export const AIHOT_PROJECT_NAME = 'AI 日报'
+/**
+ * 填了「AI 日报」偏好、但这一轮没筛成(模型接不上 / 打分没成)时那一组的名字(2026-11-29 第三回合第 5 项):
+ * 全收,早报里如实标出来,不让他以为是筛过的。
+ */
+export const AIHOT_UNFILTERED_NAME = 'AI 日报(今天没筛)'
+/**
+ * AI 日报打分的方向舵(2026-11-29 第三回合第 5 项;维护者原话级重要):他读早报是为了
+ * 「及时掌握 AI 界最新的相关资讯,好蹭话题拍视频拿流量」。所以有话题性、时效性、能做成内容的往高打,
+ * 纯行业动态做不成内容的往下压。原话一字不改地带进打分提示。
+ */
+export const AIHOT_SCORING_PURPOSE = [
+  '我读早报的目的:「及时掌握 AI 界最新的相关资讯,好蹭话题拍视频拿流量」(比如「DeepSeek 限额」这种事件,我能立刻做成视频选题)。',
+  '所以:有话题性、时效性、能马上做成内容的事件往高打(4–5 分);纯行业动态但做不成内容的,压到 0–1 分。',
+].join('\n')
 /** 日报正文条目 / 快讯的分数(见文件头纪律 ①)。 */
 export const AIHOT_DAILY_SCORE = 3
 export const AIHOT_FLASH_SCORE = 2

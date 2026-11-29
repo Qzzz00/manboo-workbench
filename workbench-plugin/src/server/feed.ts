@@ -39,7 +39,7 @@
  * 纯函数(去重、打分解析、挑早报三条、反馈回写、播客稿)全部导出,单测直接喂数据;
  * I/O 与外部依赖(搜索、模型、TTS)一律从参数进来。
  */
-import { AIHOT_MORNING_MAX, AIHOT_PROJECT_ID, aihotItemsToFeed, dropSeenStories, parseAihotDaily } from './feedAihot.ts'
+import { AIHOT_MORNING_MAX, AIHOT_PROJECT_ID, AIHOT_PROJECT_NAME, AIHOT_SCORING_PURPOSE, AIHOT_UNFILTERED_NAME, aihotItemsToFeed, dropSeenStories, parseAihotDaily } from './feedAihot.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -110,6 +110,18 @@ export interface FeedInterest {
   declined_urls?: string[]
   /** 「不要」按过的那几条的**标题** key(去标点,见 titleKey)。同一条稿子被转载时链接不同。 */
   declined_titles?: string[]
+  /**
+   * 「不感兴趣」(2026-11-29 自媒体布局第三回合第 5 项):打分时的负面清单,命中给 0 分、不进早报。
+   * 只由他填(手机资讯设置里改),一个字不替他猜。缺席 = 打分那一问与加它之前逐字相同。
+   * 眼下只有「AI 日报」那一条偏好(project_id = 'aihot-daily')会填它。
+   */
+  exclude_keywords?: string[]
+}
+
+/** 打分时带上的「他手上的工作」(只读现成数据:项目区在列项目、近期选题 / 事项标题;不扫仓库)。 */
+export interface FeedWorkContext {
+  projects: readonly string[]
+  topics: readonly string[]
 }
 
 export interface FeedConfig {
@@ -193,6 +205,7 @@ export function parseFeedConfig(raw: unknown, fallback: FeedConfig = DEFAULT_FEE
       // 「不要」记的是 key(规范化 URL / 去标点标题),比来源站名长,单条放到 200 字。
       const declinedUrls = strings(row.declined_urls, DECLINED_KEEP, 200)
       const declinedTitles = strings(row.declined_titles, DECLINED_KEEP, 200)
+      const excludes = strings(row.exclude_keywords, 20, 80)
       interests.push({
         project_id: id,
         project_name: typeof row.project_name === 'string' ? row.project_name : id,
@@ -202,6 +215,7 @@ export function parseFeedConfig(raw: unknown, fallback: FeedConfig = DEFAULT_FEE
         ...(mutedTopics.length === 0 ? {} : { muted_topics: mutedTopics }),
         ...(declinedUrls.length === 0 ? {} : { declined_urls: declinedUrls }),
         ...(declinedTitles.length === 0 ? {} : { declined_titles: declinedTitles }),
+        ...(excludes.length === 0 ? {} : { exclude_keywords: excludes }),
       })
     }
   }
@@ -491,12 +505,27 @@ export function scoringPrompt(input: {
   projectName: string
   keywords: readonly string[]
   rows: readonly SearchResult[]
+  /** 「不感兴趣」负面清单(2026-11-29 第三回合第 5 项)。缺席 / 空 = 这一行不出,与以前逐字相同。 */
+  excludes?: readonly string[] | undefined
+  /** 他手上的工作(项目、近期选题 / 事项)。缺席 = 这一行不出。 */
+  work?: FeedWorkContext | undefined
+  /** 他读这份资讯的目的(打分的方向舵,原话带进来)。缺席 = 这一段不出。 */
+  purpose?: string | undefined
 }): string {
   const list = input.rows
     .map((row, i) => `${i}. 《${row.title}》${row.source === undefined ? '' : `(${row.source})`}\n   ${row.snippet.slice(0, 300)}`)
     .join('\n')
+  const work = input.work === undefined || (input.work.projects.length === 0 && input.work.topics.length === 0)
+    ? []
+    : [`我现在手上的工作 —— 在做的项目:${input.work.projects.join('、') || '(没有)'};最近的选题 / 事项:${input.work.topics.join('、') || '(没有)'}。跟这些进展、话题越相关,分越高。`]
+  const extra = [
+    ...(input.excludes === undefined || input.excludes.length === 0 ? [] : [`我不感兴趣的(命中就给 0 分,不进早报):${input.excludes.join(';')}。`]),
+    ...work,
+    ...(input.purpose === undefined || input.purpose === '' ? [] : [input.purpose]),
+  ]
   return [
     `我在做「${input.projectName}」,我关注的方向是:${input.keywords.join('、')}。`,
+    ...extra,
     '下面是今天搜到的候选资讯。请你逐条判断它跟我这个项目有没有关系、要不要跟进。',
     '',
     list,
@@ -1110,6 +1139,11 @@ export interface FeedServiceOptions {
   aihotDaily?: (date: string) => Promise<unknown>
   /** 问一次模型。缺席 = 不打分、不写稿。 */
   chat?: (prompt: string) => Promise<string>
+  /**
+   * 他手上的工作(2026-11-29 第三回合第 5 项):给「AI 日报」打分时带上 —— 项目区在列项目、近期选题 / 事项标题。
+   * 只读现成数据,不扫仓库。缺席 = 打分那一问里不出这一行。
+   */
+  workContext?: () => Promise<FeedWorkContext>
   /** 合成一段语音(8792 /api/tts)。缺席 = 只有文字稿。 */
   tts?: (text: string) => Promise<FeedTtsResult>
   /** 事务官的称呼(写稿子用)。读不到就用「你」。 */
@@ -1320,12 +1354,14 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
     try { projects = await opts.projects() }
     catch { return config.interests }
     const byId = new Map(config.interests.map(item => [item.project_id, item]))
-    const next: FeedInterest[] = projects.map((project) => {
+    // 「AI 日报」那一条偏好不是项目(2026-11-29 第三回合第 5 项):同步项目清单时原样留着,接在最后。
+    const aihotPref = byId.get(AIHOT_PROJECT_ID)
+    const next: FeedInterest[] = [...projects.filter(project => project.id !== AIHOT_PROJECT_ID).map((project) => {
       const existing = byId.get(project.id)
       return existing === undefined
         ? { project_id: project.id, project_name: project.name, keywords: [] }
         : { ...existing, project_name: project.name }
-    })
+    }), ...(aihotPref === undefined ? [] : [aihotPref])]
     const changed = next.length !== config.interests.length
       || next.some((item, i) => config.interests[i]?.project_id !== item.project_id
         || config.interests[i]?.project_name !== item.project_name)
@@ -1335,6 +1371,45 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
       catch { /* 存不下只影响下次重启,这一轮照跑 */ }
     }
     return next
+  }
+
+  /**
+   * AI 日报按「他当前的工作」打分(2026-11-29 自媒体布局第三回合第 5 项;堵 AIHOT 漏勺)。
+   *
+   * 同项目资讯那一套(scoringPrompt / parseScoring),多带三样:不感兴趣(负面清单)、他手上的工作
+   * (项目区在列项目、近期选题 / 事项标题 —— `workContext` 只读现成数据)、读早报的目的(蹭话题拍视频)。
+   * 分数换成模型打的 0–5;0 分的过不了 morningPicks 那道门,不进早报(资讯页照旧列着,排在后面、带着理由)。
+   * 模型接不上 / 打分没成 / 一个分都没给 → **全收**(保留原来的 3 / 2),那一组改名「AI 日报(今天没筛)」如实标出来。
+   * 走 `opts.chat`(工作台自己的中转模型),不经搜索。
+   */
+  async function scoreAihot(items: FeedItem[], pref: FeedInterest): Promise<{ items: FeedItem[], note: string }> {
+    const unfiltered = (why: string): { items: FeedItem[], note: string } => ({
+      items: items.map(item => ({ ...item, project_name: AIHOT_UNFILTERED_NAME })),
+      note: `今天没筛:${why}`,
+    })
+    if (opts.chat === undefined) return unfiltered('模型服务还没接上')
+    let work: FeedWorkContext | undefined
+    try { work = await opts.workContext?.() }
+    catch { work = undefined }
+    const rows: SearchResult[] = items.map(item => ({
+      title: item.title, url: item.url, snippet: item.why, ...(item.source === undefined ? {} : { source: item.source }),
+    }))
+    let scorings: Scoring[]
+    try {
+      scorings = parseScoring(await opts.chat(scoringPrompt({
+        projectName: AIHOT_PROJECT_NAME, keywords: pref.keywords, rows, excludes: pref.exclude_keywords, work, purpose: AIHOT_SCORING_PURPOSE,
+      })), rows.length)
+    }
+    catch (err) { return unfiltered(`模型打分没成(${errorNote(err)})`) }
+    if (scorings.length === 0) return unfiltered('模型没给出分数')
+    const byIndex = new Map(scorings.map(one => [one.index, one]))
+    const scored = items.map((item, index): FeedItem => {
+      const one = byIndex.get(index)
+      // 模型漏掉的那条按 0 分算(提示里要求每条都给;漏了就是没判出相关)。
+      if (one === undefined) return { ...item, score: 0 }
+      return { ...item, score: one.score, follow_up: one.follow_up, ...(one.why === '' ? {} : { why: one.why }) }
+    })
+    return { items: scored, note: `按你的关注筛过,${scored.filter(item => item.score > 0).length}/${items.length} 条进早报` }
   }
 
   /** 一个项目跑一轮:搜 → 去重 → 筛掉不看的 → 打分 → 回条目。 */
@@ -1527,7 +1602,8 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
     const date = today()
     if (!config.enabled) return { date, added: 0, note: '资讯这一块关着' }
     const interests = await syncInterests()
-    const withKeywords = interests.filter(item => queriesOf(item).length > 0)
+    // 「AI 日报」偏好只用来给日报打分,不拿去搜(不经博查;2026-11-29 第三回合第 5 项)。
+    const withKeywords = interests.filter(item => item.project_id !== AIHOT_PROJECT_ID && queriesOf(item).length > 0)
     const aihotOn = config.aihot && opts.aihotDaily !== undefined
     // 两边都没有:与接 AIHOT 之前逐字相同的两句实话。
     if (!aihotOn && withKeywords.length === 0) {
@@ -1558,6 +1634,13 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
         aihotNote = `AI 日报拉不到(${errorNote(err)})`
         problems.push(aihotNote)
       }
+    }
+    // 填了「AI 日报」偏好(有关注词)才过模型打分;没填就与以前逐字相同(全收,日报 3 / 快讯 2)。
+    const aihotPref = interests.find(item => item.project_id === AIHOT_PROJECT_ID && item.keywords.length > 0)
+    if (aihotPref !== undefined && aihotItems.length > 0) {
+      const filtered = await scoreAihot(aihotItems, aihotPref)
+      aihotItems.splice(0, aihotItems.length, ...filtered.items)
+      aihotNote = `${aihotNote}(${filtered.note})`
     }
 
     const projectItems: FeedItem[] = []

@@ -68,6 +68,8 @@ export interface NewsInterest {
   limit?: number;
   muted_sources?: string[];
   muted_topics?: string[];
+  /** 「不感兴趣」(2026-11-29):只有「AI 日报」那一条偏好(project_id = 'aihot-daily')会填。 */
+  exclude_keywords?: string[];
 }
 
 export interface NewsConfig {

@@ -2012,8 +2012,11 @@ export function migrateLayoutModules(modules: readonly LayoutModule[]): LayoutMo
    * 于是**他看到的排布跟他刚切的那个模板不是一套**(选题池 / 发布计划被挤到屏幕下面)。
    *
    * 保留的是与别处同一条的两道:按白名单过滤(挡 butler/foot/幽灵 id)、order 重排成下标。
+   *
+   * 2026-11-28(自媒体布局重建):`pipeline`(内容流水线)同样只有模板写得出来,算进这一串 ——
+   * 不然一份只放了流水线的竖排会被当成旧存档,硬塞进项目区 / 消耗数据 / 余额那三格。
    */
-  if (sorted.some(module => ['todo', 'publish', 'review'].includes(module.id))) {
+  if (sorted.some(module => ['todo', 'publish', 'review', 'pipeline'].includes(module.id))) {
     return sorted.map((module, order) => ({ ...module, order }))
   }
 

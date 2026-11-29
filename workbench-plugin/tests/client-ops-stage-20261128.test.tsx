@@ -12,7 +12,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { act } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { WorkbenchOverlay, type MinimalWebSocket, type WorkbenchOverlayProps } from '../src/client/Workbench.tsx'
 import { createWorkbenchStore } from '../src/client/store.ts'
 import { STAGE_SWITCH_LABEL } from '../src/client/pipelineModel.ts'
@@ -226,6 +226,11 @@ describe('壳里:流水线露着 = 窗口槽让位(同收起)', () => {
 })
 
 describe('协作区收起后,悬浮窗「在协作区查看」照样打开', () => {
+  // jsdom 没有 ResizeObserver;协作区量宽度要用它(同 client-collab-66-structure 那份的桩)。
+  const realResizeObserver = globalThis.ResizeObserver
+  beforeAll(() => { globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never })
+  afterAll(() => { globalThis.ResizeObserver = realResizeObserver })
+
   it('点「在协作区查看」→ 协作区全屏那一层出来(它不挂在项目区那格上)', async () => {
     const state = opsState({
       collab_enabled: true,

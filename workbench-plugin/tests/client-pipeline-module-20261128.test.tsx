@@ -119,6 +119,14 @@ describe('四态四列', () => {
     expect(card).toHaveTextContent('灵感')
   })
 
+  it('事务官接手后(状态挪到 doing)卡面不变:还在原来那一列,账号 / 段照写', () => {
+    paint({ tasks: [task({ id: 'd', title: '接手了的那条', stage: '初稿', status: 'doing', project_id: 'p-2' })] })
+    const make = columns()[1] as HTMLElement
+    const card = within(make).getByRole('button', { name: /接手了的那条/ })
+    expect(card).toHaveTextContent('一地金毛')
+    expect(card).toHaveTextContent('初稿')
+  })
+
   it('一条选题都没有:说一句怎么开始,四列照样在', () => {
     paint({ tasks: [] })
     expect(screen.getByText(PIPELINE_COPY.empty)).toBeInTheDocument()

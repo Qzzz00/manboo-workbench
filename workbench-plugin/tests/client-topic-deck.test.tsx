@@ -169,6 +169,25 @@ describe('「让事务官推进这一步」', () => {
     expect(await screen.findByText(/这条会话在 DSH 里已经没了/)).toBeInTheDocument()
   })
 
+  // 2026-11-29 真机:「没送进去」那一句是一行小灰字,她点了好几次都没注意到 —— 异常要醒目。
+  it('★ 没送进去那一句是告警(role=alert、data-tone=failed),不是一行小灰字', async () => {
+    const { impl } = stub({ run: { sent: false, note: '这条会话在 DSH 里已经没了' } })
+    await open(topic(), impl)
+    await userEvent.click(screen.getByRole('button', { name: '让事务官推进这一步' }))
+    const said = await screen.findByText(/没送进去/)
+    expect(said).toHaveAttribute('role', 'alert')
+    expect(said).toHaveAttribute('data-tone', 'failed')
+  })
+
+  it('送到了那一句仍是安静的一行(role=status),不当告警', async () => {
+    const { impl } = stub()
+    await open(topic(), impl)
+    await userEvent.click(screen.getByRole('button', { name: '让事务官推进这一步' }))
+    const said = await screen.findByText(/交给事务官了/)
+    expect(said).toHaveAttribute('role', 'status')
+    expect(said).not.toHaveAttribute('data-tone', 'failed')
+  })
+
   it('「推进一步」与「素材」那两颗一字没改,照旧在', async () => {
     const { impl } = stub()
     await open(topic(), impl)

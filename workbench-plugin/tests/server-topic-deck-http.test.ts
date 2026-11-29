@@ -39,13 +39,18 @@ afterEach(async () => {
   while (dirs.length) rmSync(dirs.pop() as string, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
-/** 注进去的假会话端口:记下「说进去了什么」,并且可以装成"这条会话已经没了"。 */
-function fakeButler(over: { say?: boolean } = {}) {
+/**
+ * 注进去的假会话端口:记下「说进去了什么」「开会话时第一条消息是什么」,
+ * 并且可以装成"这条会话已经没了" / "会话开不起来"(`open: undefined`)。
+ */
+function fakeButler(over: { say?: boolean, open?: string | undefined } = {}) {
   const said: { session: string, text: string }[] = []
+  const opened: string[] = []
   return {
     said,
+    opened,
     port: {
-      open: async () => 'sess-1',
+      open: async (first: string) => { opened.push(first); return 'open' in over ? over.open : 'sess-1' },
       say: async (session: string, text: string) => { said.push({ session, text }); return over.say ?? true },
     },
   }
@@ -57,7 +62,7 @@ function fakeModel(mode: 'relay' | 'own', ready = true) {
   } as unknown as NonNullable<Parameters<typeof startWorkbenchServer>[0]['model']>
 }
 
-async function serve(opts: { say?: boolean, mode?: 'relay' | 'own', withSession?: boolean } = {}) {
+async function serve(opts: { say?: boolean, mode?: 'relay' | 'own', withSession?: boolean, open?: string | undefined } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'wb-topic-deck-'))
   dirs.push(dir)
   const cwd = join(dir, '运营')
@@ -76,7 +81,10 @@ async function serve(opts: { say?: boolean, mode?: 'relay' | 'own', withSession?
   })
   await template.load()
   await template.apply('ops')
-  const butler = fakeButler(opts.say === undefined ? {} : { say: opts.say })
+  const butler = fakeButler({
+    ...(opts.say === undefined ? {} : { say: opts.say }),
+    ...('open' in opts ? { open: opts.open } : {}),
+  })
   const server = await startWorkbenchServer({
     port: 0,
     service: createWorkbenchService({ now: () => NOW_SEC }),
@@ -291,11 +299,48 @@ describe('/topic/run:「让事务官推进这一步」', () => {
     expect((await post(url, '/topic/run', { id, name: TOPIC })).body.standin).toBe(false)
   })
 
-  it('★ 会话还没开时如实说说不进去(不假装交出去了)', async () => {
-    const { url, id } = await serve({ withSession: false })
+  /**
+   * 2026-11-29 真机(Kimi 诊断):手工「新建选题」建的卡不开事务官会话,这颗按钮对它们**永远办不成** ——
+   * 点了有 run 痕、回的却是「这条选题底下还没有事务官的会话,话说不进去」。现在照 startButlerOnItem
+   * 那套现成做法当场开一条:组好的推进话当第一条消息,挂 conversation + links,再照常留痕。
+   */
+  it('★ 手工建的选题还没有会话:当场开一条,推进的话就是第一条消息;卡上挂上会话,照常留痕', async () => {
+    const { url, id, butler, tasks, topicDir } = await serve({ withSession: false })
+    const res = await post(url, '/topic/run', { id, name: TOPIC })
+    expect(res.body.sent).toBe(true)
+    expect(res.body).not.toHaveProperty('note')
+    expect(butler.opened).toHaveLength(1)
+    expect(butler.opened[0]).toContain('「制作中」')
+    expect(butler.opened[0]).toContain(topicDir)
+    // 第一条消息里已经说了,不再另说一遍。
+    expect(butler.said).toHaveLength(0)
+    const card = (await tasks.list()).tasks.find(one => one.id === id)
+    expect(card?.conversation).toMatchObject({ agent: 'dsh', session_id: 'sess-1' })
+    expect(card?.links).toContainEqual(expect.objectContaining({ agent: 'dsh', session_id: 'sess-1' }))
+    // startButlerOnItem 那套:交给事务官 = 在办(流水线按段落列,不看这个状态,卡面不变 —— 见 client-pipeline-module)。
+    expect(card?.status).toBe('doing')
+    const lines = readFileSync(join(topicDir, REVIEW_LOG_NAME), 'utf8').trim().split('\n')
+    expect(JSON.parse(lines[lines.length - 1] as string).action).toBe('run')
+  })
+
+  it('开过一次之后再点:就走那条会话说,不再另开一条', async () => {
+    const { url, id, butler } = await serve({ withSession: false })
+    await post(url, '/topic/run', { id, name: TOPIC })
+    const again = await post(url, '/topic/run', { id, name: TOPIC })
+    expect(again.body.sent).toBe(true)
+    expect(butler.opened).toHaveLength(1)
+    expect(butler.said).toHaveLength(1)
+    expect(butler.said[0]?.session).toBe('sess-1')
+  })
+
+  it('★ 会话开不起来:如实说没送进去(不假装交出去了),卡上不挂会话,这一下照样留痕', async () => {
+    const { url, id, tasks, topicDir } = await serve({ withSession: false, open: undefined })
     const res = await post(url, '/topic/run', { id, name: TOPIC })
     expect(res.body.sent).toBe(false)
-    expect(String(res.body.note)).toContain('还没有事务官的会话')
+    expect(String(res.body.note)).toMatch(/会话/)
+    expect((await tasks.list()).tasks.find(one => one.id === id)?.conversation).toBeUndefined()
+    const lines = readFileSync(join(topicDir, REVIEW_LOG_NAME), 'utf8').trim().split('\n')
+    expect(JSON.parse(lines[lines.length - 1] as string).action).toBe('run')
   })
 
   it('她补的那一句原样带过去,并留在那一行痕里', async () => {

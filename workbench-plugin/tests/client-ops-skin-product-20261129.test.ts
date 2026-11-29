@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PIPELINE_STYLE } from '../src/client/pipelineStyle.ts'
+import { TOPIC_DECK_STYLE } from '../src/client/topicDeckStyle.ts'
 import { MONO_LIGHT, MONO_SCALE } from '../src/client/tokens.ts'
 import { STARTER_LAYOUTS_DIR } from './helpers/starterLayer.ts'
 
@@ -62,13 +63,30 @@ describe('流水线那一格只用做产品那套令牌与反馈', () => {
     }
   })
 
-  it('读的变量全是做产品那套(Mono 色板 + 尺寸刻度 + 字号阶)', () => {
+  it('读的变量全是做产品那套(Mono 色板 + 尺寸刻度 + 字号阶;「没办成」那一句的语义红同做产品)', () => {
     const allowed = new Set([
       ...Object.keys(MONO_LIGHT), ...Object.keys(MONO_SCALE),
       '--wb-t1', '--wb-t2', '--wb-t3', '--wb-t4', '--wb-t5',
+      // monoStyle「外层几处没办成的那一句」:语义红保留(10-21 拍板),形状 左 2px 线 + soft 底。
+      '--dsw-alias-state-error-primary',
     ])
     const read = [...body.matchAll(/var\((--[a-z0-9-]+)/g)].map(one => one[1] as string)
     expect(read.length).toBeGreaterThan(10)
     expect([...new Set(read.filter(name => !allowed.has(name)))]).toEqual([])
+  })
+})
+
+/** 做产品「没办成」那一句的形状(monoStyle 外层那一组):左 2px 语义红线、soft 底。 */
+const PRODUCT_ERROR_SHAPE = ['border-left: 2px solid var(--dsw-alias-state-error-primary)', 'background: var(--wb-soft)', 'color: var(--dsw-alias-state-error-primary)']
+
+describe('「没办成」照做产品的醒目样子(2026-11-29:小灰字没人看见)', () => {
+  it('指挥台里「没送进去」那一句(data-tone=failed)', () => {
+    const rule = withoutComments(TOPIC_DECK_STYLE).match(/\.ben-wb__deck-said\[data-tone="failed"\]\s*\{([^}]*)\}/)?.[1] ?? ''
+    for (const piece of PRODUCT_ERROR_SHAPE) expect(rule, piece).toContain(piece)
+  })
+
+  it('流水线弹层里「账号没改成」那一句', () => {
+    const rule = withoutComments(PIPELINE_STYLE).match(/\.ben-wb__pipeline-account-err\s*\{([^}]*)\}/)?.[1] ?? ''
+    for (const piece of PRODUCT_ERROR_SHAPE) expect(rule, piece).toContain(piece)
   })
 })

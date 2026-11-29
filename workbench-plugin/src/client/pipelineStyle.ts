@@ -76,5 +76,7 @@ export const PIPELINE_STYLE = `
    弹层自己滚(上面的 max-height:72vh),里层放开交给内容。 */
 .ben-wb__pipeline-deck .ben-wb__card--fill { flex: none; height: auto; }
 .ben-wb__pipeline-deck .ben-wb__topics-scroll { flex: none; overflow-y: visible; }
-.ben-wb__pipeline-deck .ben-wb__topics-list { overflow-y: visible; }
+/* 列里列表同样是 flex:1 1 0 + min-height:0:在弹层的 auto 高度链里会塌成 0,
+   只剩列头(2026-11-29 真机第二轮)。 */
+.ben-wb__pipeline-deck .ben-wb__topics-list { flex: none; overflow-y: visible; }
 `

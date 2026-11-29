@@ -225,6 +225,7 @@ import { createFeedDigContext } from './server/feedDig.ts'
 import { createAidjService, defaultAidjConfigFile } from './server/aidj.ts'
 import { createNotesService, defaultNotesFile } from './server/notes.ts'
 import { createDeskService, defaultDeskFile } from './server/opsDesk.ts'
+import { createActivityLedger } from './server/activityLedger.ts'
 import { createHighlightService } from './server/highlight.ts'
 import { createDshSessionFeed, type DshEventLike, type DshSessionFeed } from './server/dshSessionFeed.ts'
 import { createButlerLifecycle } from './server/butlerLifecycle.ts'
@@ -610,7 +611,13 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
    * 服务在下面(模型服务、授权表都接好之后)才建;会话表出视图时经这里叠一层(在等你 > 在跑 > 空闲),先占位后接线。
    */
   let waiting: WaitingService | undefined
-  const service = createWorkbenchService({ readMarks, overlay: (views, nowSec) => waiting?.overlay(views, nowSec) ?? views })
+  // 会话活跃台账(2026-11-29 第四回合 A:项目时间带):进出「在干活」与心跳按天落 JSONL,重启不丢。
+  const activity = createActivityLedger({ dir: `${process.env.HOME ?? ''}/.dsh/workbench/activity` })
+  const service = createWorkbenchService({
+    readMarks,
+    overlay: (views, nowSec) => waiting?.overlay(views, nowSec) ?? views,
+    onSessions: (store, nowSec) => activity.observe(store, nowSec),
+  })
   /**
    * 事务官仓库的**进程内当前值**(2026-09-17 卡 C)。
    *
@@ -4173,6 +4180,7 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     routines,
     notes,
     desk,
+    activity,
     highlight,
     peakSchedule,
     sentinel,

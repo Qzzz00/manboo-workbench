@@ -55,6 +55,11 @@ export interface WorkbenchServiceOptions {
    * 不写进会话记录(同额度叠加)。**响铃不看它**:tick 用的是没叠过的视图(按内容判出来的在等你不响铃,规则写死的)。
    */
   overlay?: (views: readonly SessionView[], nowSec: number) => readonly SessionView[]
+  /**
+   * 会话表变了 / 每一拍(2026-11-29 第四回合 A:会话活跃台账)。台账据此记进出「在干活」与心跳;
+   * 缺席 = 与加它之前逐字相同。不该抛;抛了也不连累会话表。
+   */
+  onSessions?: (store: SessionStore, nowSec: number) => void
 }
 
 export interface WorkbenchService {
@@ -189,6 +194,8 @@ export function createWorkbenchService(options: WorkbenchServiceOptions = {}): W
       liveness[event.agent] = { connected: true, online: event.type !== 'offline' }
       // 收到任何上报都说明上游还活着。
       upstreamOffline = false
+      try { options.onSessions?.(sessions, now()) }
+      catch { /* 台账坏了不连累会话表 */ }
     },
 
     markRead(agent, sessionId) {
@@ -224,6 +231,8 @@ export function createWorkbenchService(options: WorkbenchServiceOptions = {}): W
 
     tick() {
       const nowSec = now()
+      try { options.onSessions?.(sessions, nowSec) }
+      catch { /* 台账坏了不连累这根节拍 */ }
       /**
        * 收一次会话表(2026-10-19):一分钟一次,结束了的会话超过 7 天 / 每家超过 200 条的丢。
        * 挂在这根既有的 1 秒节拍上;响铃判定在它后面,所以丢掉的都是本来就不会响的。

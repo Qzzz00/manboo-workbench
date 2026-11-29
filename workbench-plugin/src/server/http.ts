@@ -262,6 +262,8 @@ import type { FeedDigContext } from './feedDig.ts'
 import type { AidjService } from './aidj.ts'
 import type { NotesService } from './notes.ts'
 import type { DeskService } from './opsDesk.ts'
+import type { ActivityLedger } from './activityLedger.ts'
+import { ACTIVITY_MANUAL_SOURCES } from './activityLedger.ts'
 import type { GraphifyService } from './graphify.ts'
 import type { ArchifyService } from './archify.ts'
 import type { RevealService } from './reveal.ts'
@@ -1419,6 +1421,10 @@ export interface StartWorkbenchServerOptions {
    * 不传就 /desk/* 404,/state.desk 缺省;做产品模板下 /state 也不给。
    */
   desk?: DeskService
+  /**
+   * 会话活跃台账(2026-11-29 第四回合 A + D:项目时间带)。不传就 /activity/* 404。
+   */
+  activity?: ActivityLedger
   /**
    * Graphify 图谱(2026-10-23,卡「系统文件夹改成Graphify图谱」):「图谱」那一格嵌
    * graphify 产出的 graph.html。不传就 /graphify/* 404「图谱未启用」。
@@ -2626,7 +2632,7 @@ export async function startWorkbenchServer(
     feed,
     aidj,
     modules, userLayer, devTool, layoutAsk, meeting, callRecords, evolve,
-    daily, onAppsChanged, usage, tasks, notes, desk, graphify, archify, codexReconcile, claudeRecover, waitingPump, sessionAnswer, peakSchedule,
+    daily, onAppsChanged, usage, tasks, notes, desk, activity, graphify, archify, codexReconcile, claudeRecover, waitingPump, sessionAnswer, peakSchedule,
     sentinel, reveal, layoutSnapshot, highlight, butlerSession, butler, connector, onboarding, authorization, routines,
     materialize,
     callOut,
@@ -11367,6 +11373,42 @@ export async function startWorkbenchServer(
      *   POST /desk/cost/remove  { id }
      *   POST /desk/order        { ids: string[] }          今日待办拖完那一刻的顺序(整组替换)
      */
+    /**
+     * 会话活跃台账(2026-11-29 第四回合 A + D):项目时间带读一天的段;窗口型来源(ima)手动补一笔。
+     *
+     *   GET  /activity/day?date=YYYY-MM-DD   → { date, segments, days }(缺省今天,本机日期)
+     *   POST /activity/manual { source, project, start, end? | minutes?, activity }   缺省 30 分钟;带「手动」标记
+     */
+    if (path === '/activity/day' && req.method === 'GET') {
+      if (!trusted) { sendJson(res, 403, { error: '只能在本机看' }); return }
+      if (activity === undefined) { sendJson(res, 404, { error: '活跃台账未启用' }); return }
+      const nowSec = Math.floor(Date.now() / 1000)
+      const asked = new URL(req.url ?? '/', 'http://x').searchParams.get('date') ?? ''
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : localDayOf(new Date())
+      sendJson(res, 200, { date, segments: await activity.day(date, nowSec), days: await activity.days() })
+      return
+    }
+    if (path === '/activity/manual' && req.method === 'POST') {
+      if (!trusted) { sendJson(res, 403, { error: '只能在本机记' }); return }
+      if (activity === undefined) { sendJson(res, 404, { error: '活跃台账未启用' }); return }
+      const text = await readBody(req)
+      let body: unknown
+      try { body = JSON.parse(text) } catch { sendJson(res, 400, { error: 'body 不是合法 JSON' }); return }
+      const raw = (body ?? {}) as Record<string, unknown>
+      if (!(ACTIVITY_MANUAL_SOURCES as readonly unknown[]).includes(raw.source)) { sendJson(res, 400, { error: `source 只认 ${ACTIVITY_MANUAL_SOURCES.join(' / ')}` }); return }
+      if (typeof raw.activity !== 'string' || raw.activity.trim() === '' || raw.activity.length > 200) { sendJson(res, 400, { error: 'activity 要一句话(200 字以内)' }); return }
+      const project = typeof raw.project === 'string' && raw.project.trim() !== '' ? raw.project.trim() : '未归类'
+      const start = raw.start
+      if (typeof start !== 'number' || !Number.isFinite(start) || start <= 0) { sendJson(res, 400, { error: 'start 必须是 Unix 秒' }); return }
+      const minutes = typeof raw.minutes === 'number' && Number.isFinite(raw.minutes) ? raw.minutes : 30
+      const end = typeof raw.end === 'number' && Number.isFinite(raw.end) ? raw.end : start + Math.round(minutes * 60)
+      if (end <= start || end - start > 24 * 3600) { sendJson(res, 400, { error: '起止不对(结束要晚于开始,且不超过一天)' }); return }
+      const segment = await activity.addManual({ source: raw.source as string, project, start: Math.floor(start), end: Math.floor(end), activity: raw.activity.trim() })
+      broadcast({ kind: 'snapshot', state: await composeState() })
+      sendJson(res, 200, { ok: true, segment })
+      return
+    }
+
     if (path.startsWith('/desk/') && req.method === 'POST') {
       if (!trusted) { sendJson(res, 403, { error: '只能在本机记' }); return }
       if (desk === undefined) { sendJson(res, 404, { error: '小账本未启用' }); return }
@@ -20061,7 +20103,7 @@ export async function startFromEnv(
     | 'calendar' | 'runCommand' | 'runInCwd' | 'selfUpdate'
     | 'helper' | 'orchestrator' | 'scenes' | 'template' | 'xhs' | 'collect' | 'registry' | 'dock' | 'brief' | 'feed' | 'aidj'
     | 'modules' | 'userLayer' | 'moduleOrigin' | 'devTool' | 'layoutAsk' | 'evolve' | 'rules' | 'prompts' | 'collectors'
-    | 'onAppsChanged' | 'usage' | 'tasks' | 'notes' | 'desk' | 'graphify' | 'archify' | 'codexReconcile' | 'daily' | 'claudeRecover' | 'waitingPump' | 'sessionAnswer'
+    | 'onAppsChanged' | 'usage' | 'tasks' | 'notes' | 'desk' | 'activity' | 'graphify' | 'archify' | 'codexReconcile' | 'daily' | 'claudeRecover' | 'waitingPump' | 'sessionAnswer'
     | 'peakSchedule' | 'sentinel' | 'model' | 'modelAutoSetup' | 'onboardingWarm'
     | 'reveal' | 'layoutSnapshot' | 'highlight' | 'butlerSession' | 'butler' | 'connector' | 'meeting' | 'callRecords' | 'pairing' | 'machineId' | 'lan' | 'paths'
     | 'onboarding' | 'materialize' | 'authorization' | 'appearance' | 'onboardingTurns' | 'projectBrief'

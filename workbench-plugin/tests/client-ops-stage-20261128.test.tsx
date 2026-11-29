@@ -228,9 +228,65 @@ describe('壳里:流水线露着 = 窗口槽让位(同收起)', () => {
     await renderLandscape(opsState(), calls)
     fireEvent.click(screen.getByRole('tab', { name: '窗口槽' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: '窗口槽' })).toBeInTheDocument())
+    // 切回窗口槽那一下自己会把当前那扇窗切回来(第三回合),等它落地再数。
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/dock/switch'))).toBe(true))
     const before = calls.length
     fireEvent.click(document.querySelector('.ben-wb__land-rail .ben-wb__dock-tab button') as HTMLButtonElement)
     await waitFor(() => expect(calls.slice(before).some(c => c.url.endsWith('/dock/switch'))).toBe(true))
+    expect(calls.slice(before).some(c => c.url.endsWith('/slot/rect'))).toBe(false)
+  })
+
+  /**
+   * 2026-11-29 第三回合(维护者原话整理):窗口槽置顶着 Kimi 时点「内容流水线」,主区仍被 Kimi 挡住,
+   * 要再点一次小窗才看得到流水线。改成**点了谁就显示谁,不要第二下**。
+   */
+  it('★ 点「内容流水线」:当场把槽里那扇窗藏起来(/dock/hide),主区就是流水线', async () => {
+    window.history.replaceState(null, '', '/?ben-workbench=app')
+    stubRect()
+    const calls: Call[] = []
+    await renderLandscape(opsState(), calls)
+    fireEvent.click(screen.getByRole('tab', { name: '窗口槽' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '窗口槽' })).toBeInTheDocument())
+    const before = calls.length
+    fireEvent.click(screen.getByRole('tab', { name: '内容流水线' }))
+    await waitFor(() => expect(calls.slice(before).some(c => c.url.endsWith('/dock/hide'))).toBe(true))
+    expect(stage().querySelector('.ben-wb__pipeline')).not.toBeNull()
+  })
+
+  it('★ 已经在流水线上再点一次「内容流水线」也藏窗(别的路把窗弄出来盖住时,一下就让开)', async () => {
+    window.history.replaceState(null, '', '/?ben-workbench=app')
+    stubRect()
+    const calls: Call[] = []
+    await renderLandscape(opsState(), calls)
+    const before = calls.length
+    fireEvent.click(screen.getByRole('tab', { name: '内容流水线' }))
+    await waitFor(() => expect(calls.slice(before).some(c => c.url.endsWith('/dock/hide'))).toBe(true))
+  })
+
+  it('★ 点「窗口槽」:报完矩形就把当前那扇窗切回来(/dock/switch 当前那一家),不用再去点小窗', async () => {
+    window.history.replaceState(null, '', '/?ben-workbench=app')
+    stubRect()
+    const calls: Call[] = []
+    await renderLandscape(opsState(), calls)
+    fireEvent.click(screen.getByRole('tab', { name: '窗口槽' }))
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/dock/switch'))).toBe(true))
+    const switchAt = calls.findIndex(c => c.url.endsWith('/dock/switch'))
+    const rectAt = calls.findIndex(c => c.url.endsWith('/slot/rect') && (c.body as { rect?: unknown }).rect !== null)
+    expect(rectAt).toBeGreaterThanOrEqual(0)
+    expect(rectAt).toBeLessThan(switchAt)
+    expect(calls[switchAt]?.body).toEqual({ app: 'codex' })
+  })
+
+  it('槽里一扇窗都没有(叠是空的):切窗口槽只报矩形,不瞎切;切流水线也不藏', async () => {
+    window.history.replaceState(null, '', '/?ben-workbench=app')
+    stubRect()
+    const calls: Call[] = []
+    await renderLandscape(opsState({ dock: { stack: [] } } as Partial<WorkbenchState>), calls)
+    fireEvent.click(screen.getByRole('tab', { name: '窗口槽' }))
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/slot/rect') && (c.body as { rect?: unknown }).rect !== null)).toBe(true))
+    fireEvent.click(screen.getByRole('tab', { name: '内容流水线' }))
+    await waitFor(() => expect(stage().querySelector('.ben-wb__pipeline')).not.toBeNull())
+    expect(calls.some(c => c.url.endsWith('/dock/switch') || c.url.endsWith('/dock/hide'))).toBe(false)
   })
 })
 

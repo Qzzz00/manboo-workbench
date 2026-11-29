@@ -18,9 +18,11 @@ import { createWorkbenchService } from '../src/server/service.ts'
 import { createTasksService } from '../src/server/tasks.ts'
 import { addMissingTemplateModules, createTemplateService } from '../src/server/templateStore.ts'
 import { DEFAULT_MODULE_TITLES, PRODUCT_TEMPLATE } from '../src/templates.ts'
-import { loadLegacyOpsLayoutTemplate } from './helpers/starterLayer.ts'
+import { loadLegacyOpsLayoutTemplate, loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
 import { localDayOf } from '../src/todayTodos.ts'
 const OPS_TEMPLATE = await loadLegacyOpsLayoutTemplate()
+/** 现在的起步层自媒体布局(2026-11-29 第二回合起排布里不摆「今天的待办」那一格)。 */
+const CURRENT_OPS_TEMPLATE = await loadStarterLayoutTemplate()
 
 const NOW_SEC = Math.floor(Date.now() / 1000)
 const started: WorkbenchServer[] = []
@@ -75,7 +77,7 @@ describe('addMissingTemplateModules(老布局只补这一格)', () => {
   })
 })
 
-async function serve(templateId: 'ops' | 'product', layout?: WorkbenchLayout) {
+async function serve(templateId: 'ops' | 'product', layout?: WorkbenchLayout, opsTemplate = OPS_TEMPLATE) {
   const dir = mkdtempSync(join(tmpdir(), 'wb-today-'))
   dirs.push(dir)
   let saved: WorkbenchLayout | undefined = layout ?? { modules: [], butler: { corner: 'br', min: false } }
@@ -85,7 +87,7 @@ async function serve(templateId: 'ops' | 'product', layout?: WorkbenchLayout) {
     readLayout: () => Promise.resolve(saved),
     writeLayout: (next) => { saved = next; return Promise.resolve() },
     // 2026-10-23(分层二刀二):ops 模板的内容在用户层起步层,本体只剩 product —— 用例里注入这一份。
-    templates: () => [OPS_TEMPLATE],
+    templates: () => [opsTemplate],
   })
   await template.load()
   let n = 0
@@ -119,6 +121,18 @@ describe('/state.today_todos', () => {
     const view = (await state(url)).today_todos
     expect(view?.date).toBe(today)
     expect(view?.items.map(one => one.title)).toEqual(['回三条评论'])
+  })
+
+  /**
+   * 2026-11-29 自媒体布局第二回合:起步层把「今天的待办」那一格从排布里撤了(维护者:组件本体不删,手机端照用)。
+   * 手机事项页、早报、日结都读 `/state.today_todos` —— 不能因为电脑上不摆那一格就跟着没了(日结在不可改清单里)。
+   */
+  it('★ 自媒体模板排布里不摆那一格(现在的起步层)也照样有:手机事项页、早报、日结都读它', async () => {
+    expect(ids([...CURRENT_OPS_TEMPLATE.portrait, ...CURRENT_OPS_TEMPLATE.landscape])).not.toContain('today')
+    const { url, tasks } = await serve('ops', undefined, CURRENT_OPS_TEMPLATE)
+    const today = localDayOf(new Date(NOW_SEC * 1000))
+    await tasks.create({ title: '回三条评论', due: today })
+    expect((await state(url)).today_todos?.items.map(one => one.title)).toEqual(['回三条评论'])
   })
 
   it('做产品模板:整格缺席(产品模板不加这一格)', async () => {

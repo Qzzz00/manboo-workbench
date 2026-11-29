@@ -113,22 +113,26 @@ describe('模板定义', () => {
    *
    * 2026-11-29 第三回合:「今天的待办」那一格以「今日待办 · 目标」回来(右栏上半,三档 + 拖动排序 + 周 / 月目标),
    * 底排多一格「AI 工具成本」(手动记账 + 3D 金字塔)。
+   *
+   * 2026-11-29 第四回合(协作区收编):协作区那一格(projects)换成「项目时间带」、默认展开 —— 横屏在右侧栏顶上,
+   * 竖屏在流水线下面一行;旧协作区收进「展开完整协作区」。
    */
-  it('运营横屏:中间大区是内容流水线,右侧栏 今日待办 · 目标 / 数据复盘,底部 素材管理 / AI 工具成本', () => {
+  it('运营横屏:中间大区是内容流水线,右侧栏 项目时间带 / 今日待办 · 目标 / 数据复盘,底部 素材管理 / AI 工具成本', () => {
     const shown = OPS_TEMPLATE.landscape.filter(m => m.hidden !== true)
     expect(shown.filter(m => m.region === 'stage').map(m => m.id)).toEqual(['pipeline'])
     const side = shown.filter(m => m.id === 'projects' || m.region === 'side').map(m => m.id)
     const deck = shown.filter(m => m.region === 'deck').map(m => m.id)
-    expect(side).toEqual(['today', 'review'])
+    expect(side).toEqual(['projects', 'today', 'review'])
     expect(deck).toEqual(['files', 'aicost'])
     // 窗口槽没删、没收起:中间大区随时切回它,左栏应用栏跟着它在。
     expect(shown.some(m => m.id === 'slot')).toBe(true)
   })
 
-  it('运营横屏把协作区、消耗数据与余额收起(而不是删掉)——用户还能自己展开回来', () => {
-    for (const id of ['projects', 'usage', 'quota']) {
+  it('运营横屏把消耗数据与余额收起(而不是删掉)——用户还能自己展开回来;协作区那一格(项目时间带)第四回合起露着', () => {
+    for (const id of ['usage', 'quota']) {
       expect(OPS_TEMPLATE.landscape.find(m => m.id === id)?.hidden, id).toBe(true)
     }
+    expect(OPS_TEMPLATE.landscape.find(m => m.id === 'projects')?.hidden).not.toBe(true)
   })
 
   it('发布计划、随手记不在运营排布里(横竖都没有,不是收起);组件本体还在,做产品照用', () => {
@@ -159,14 +163,14 @@ describe('模板定义', () => {
     expect(OPS_TEMPLATE.portrait).not.toEqual(PRODUCT_TEMPLATE.portrait)
   })
 
-  it('运营竖屏从上到下:内容流水线 → 今日待办 · 目标 → 数据复盘 → 素材管理 / AI 工具成本', () => {
+  it('运营竖屏从上到下:内容流水线 → 项目时间带(第四回合)→ 今日待办 · 目标 → 数据复盘 → 素材管理 / AI 工具成本', () => {
     const shown = OPS_TEMPLATE.portrait.filter(m => m.hidden !== true)
-    expect(shown.map(m => m.id)).toEqual(['pipeline', 'today', 'review', 'files', 'aicost'])
-    expect(shown.map(m => m.row)).toEqual([0, 1, 2, 3, 3])
+    expect(shown.map(m => m.id)).toEqual(['pipeline', 'projects', 'today', 'review', 'files', 'aicost'])
+    expect(shown.map(m => m.row)).toEqual([0, 1, 2, 3, 4, 4])
   })
 
-  it('运营竖屏里窗口槽、协作区、消耗数据与余额都是收起(不是删掉)', () => {
-    for (const id of ['slot', 'projects', 'usage', 'quota']) {
+  it('运营竖屏里窗口槽、消耗数据与余额都是收起(不是删掉)', () => {
+    for (const id of ['slot', 'usage', 'quota']) {
       expect(OPS_TEMPLATE.portrait.find(m => m.id === id)?.hidden, id).toBe(true)
     }
   })

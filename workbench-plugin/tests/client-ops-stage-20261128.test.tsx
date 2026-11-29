@@ -4,6 +4,8 @@
  *   左栏应用 │ 中间大区 = 内容流水线(上面一排切换:内容流水线 | 窗口槽) │ 右侧栏 = 数据复盘
  *   底部一排 = 素材管理;协作区、消耗数据、余额 默认收起(工具条里找得到)。
  *   (2026-11-29 第二回合:发布计划、今天的待办、随手记从默认排布撤掉 —— 不是收起,工具条上也没有它们。)
+ *   (2026-11-29 第四回合:协作区那一格收编成「项目时间带」,右侧栏顶上、默认展开;旧协作区收进「展开完整协作区」,
+ *    见 client-timeline-workbench-20261129。下面几条跟着改口。)
  *
  * 维护者拍板的三条在这里各有用例:
  * ① 窗口槽按需出现 —— 流水线露着时窗口槽按「收起」处理(壳里撤窗、清矩形),点左栏应用先切回窗口槽再切窗;
@@ -160,17 +162,17 @@ describe('新起步层 · 自媒体横屏', () => {
     expect(within(cols[2]!).getByText('金毛的一天')).toBeInTheDocument()
   })
 
-  it('右侧栏 今日待办 · 目标 / 数据复盘;底部一排 素材管理 / AI 工具成本(第三回合)', async () => {
+  it('右侧栏 项目时间带(第四回合) / 今日待办 · 目标 / 数据复盘;底部一排 素材管理 / AI 工具成本(第三回合)', async () => {
     await renderLandscape(opsState())
-    expect(regionTitles('.ben-wb__land-side')).toEqual(['今日待办 · 目标', '数据复盘'])
+    expect(regionTitles('.ben-wb__land-side')).toEqual(['项目时间带', '今日待办 · 目标', '数据复盘'])
     expect(regionTitles('.ben-wb__land-deck')).toEqual(['素材管理', 'AI 工具成本'])
   })
 
-  it('收起的正好是 协作区 / 消耗数据 / 余额(工具条里点得回来,不是删掉)', async () => {
+  it('收起的正好是 消耗数据 / 余额(工具条里点得回来,不是删掉;协作区第四回合起收编成项目时间带,不再收起)', async () => {
     await renderLandscape(opsState())
     const bar = screen.getByRole('group', { name: '已收起的模块' })
     const chips = within(bar).getAllByRole('button').map(one => one.getAttribute('aria-label') ?? '')
-    expect(chips.sort()).toEqual(['协作区 展开', '消耗数据 展开', '余额 / 额度 展开'].sort())
+    expect(chips.sort()).toEqual(['消耗数据 展开', '余额 / 额度 展开'].sort())
   })
 
   it('发布计划 / 随手记 整格不在;今天的待办那一格换成了「今日待办 · 目标」', async () => {
@@ -292,7 +294,7 @@ describe('壳里:流水线露着 = 窗口槽让位(同收起)', () => {
   })
 })
 
-describe('协作区收起后,悬浮窗「在协作区查看」照样打开', () => {
+describe('协作区收编后(第四回合),悬浮窗「在协作区查看」照样打开', () => {
   // jsdom 没有 ResizeObserver;协作区量宽度要用它(同 client-collab-66-structure 那份的桩)。
   const realResizeObserver = globalThis.ResizeObserver
   beforeAll(() => { globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never })
@@ -316,7 +318,9 @@ describe('协作区收起后,悬浮窗「在协作区查看」照样打开', () 
       },
     } as Partial<WorkbenchState>)
     await renderLandscape(state)
-    expect(OPS.landscape.find(m => m.id === 'projects')?.hidden).toBe(true)
+    // 第四回合:那一格是项目时间带(不再收起),旧协作区不挂在里面 —— 全屏那一层照样单独打开。
+    expect(OPS.landscape.find(m => m.id === 'projects')?.hidden).not.toBe(true)
+    expect(document.querySelector('.ben-wb__projects')).toBeNull()
     fireEvent.click(await screen.findByRole('button', { name: '在协作区查看 接续原会话' }))
     expect(await screen.findByRole('dialog', { name: '协作区全屏' })).toBeInTheDocument()
   })

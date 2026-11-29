@@ -229,7 +229,8 @@ describe('模板定义', () => {
     expect(templateModuleTitle(PRODUCT_TEMPLATE, 'files')).toBe('图谱')
     expect(templateModuleTitle(OPS_TEMPLATE, 'files')).toBe('素材管理')
     // 2026-11-28:项目区那格在运营模板里是协作区(Agent 协作看板),不是账号列表 —— 名字跟着说实话。
-    expect(templateModuleTitle(OPS_TEMPLATE, 'projects')).toBe('协作区')
+    // 2026-11-29 第四回合:协作区收编成「项目时间带」(旧协作区收进「展开完整协作区」)。
+    expect(templateModuleTitle(OPS_TEMPLATE, 'projects')).toBe('项目时间带')
     expect(templateModuleTitle(OPS_TEMPLATE, 'pipeline')).toBe('内容流水线')
     expect(templateModuleTitle(OPS_TEMPLATE, 'notes')).toBe(DEFAULT_MODULE_TITLES.notes)
     expect(templateModuleTitle(OPS_TEMPLATE, '没这个模块')).toBe('没这个模块')
@@ -634,7 +635,7 @@ describe('/state.template 那一块', () => {
     expect(view.project_word).toBe('账号')
     expect(view.project_empty_line).toBe('还没有账号,引导里会问。')
     expect(view.module_titles.files).toBe('素材管理')
-    expect(view.module_titles.projects).toBe('协作区')
+    expect(view.module_titles.projects).toBe('项目时间带')
     expect(view.module_titles.notes).toBe('随手记')
     expect(view.asset_dirs?.脚本).toBe('/Users/x/运营/素材/脚本')
     expect(view.asset_dirs?.账号).toBe('/Users/x/运营/账号')

@@ -11,6 +11,10 @@
  *
  * ⑤ 这张卡**只在自媒体布局上** —— 产品研发布局的消耗数据是另一版面板(`UsagePanel.tsx`,
  *    见 client-usage-by-template),那边一个字不变。
+ *
+ * 2026-11-29 第二回合:维护者点名消耗数据也要是产品布局的样子 —— 起步层撤了运营同学那一版 usage 小组件,
+ * 这张卡随它一起不在消耗数据上了;Codex 的 5 小时 / 一周额度看「余额 / 额度」那一格(做产品同一份)。
+ * 取数那一组(`codexQuotaOf`,本体导出,用户层小组件还能拿)照旧守着;画卡那三条随小组件撤了。
  */
 import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
@@ -108,27 +112,10 @@ describe('取数:只从那两格来,不推算', () => {
 })
 
 describe('画出来是什么样', () => {
-  it('有数:卡上写剩余百分比与一周那一行', () => {
+  it('★ 自媒体布局 2026-11-29 起也没有这张卡(消耗数据同做产品那一版)', () => {
     renderModule({ quota: { codex: WINDOW_QUOTA } })
-    const card = screen.getByLabelText('Codex 剩余额度')
-    expect(card).toHaveTextContent('42%')
-    expect(card).toHaveTextContent('剩余 42%')
-    expect(card).toHaveTextContent('周剩余')
-    expect(card).toHaveTextContent('82%')
-  })
-
-  it('没数:卡还在,写的是「暂未读取」,**没有任何百分比**', () => {
-    renderModule({ quota: {} })
-    const card = screen.getByLabelText('Codex 剩余额度')
-    expect(card).toHaveTextContent(CODEX_QUOTA_UNREAD)
-    expect(card.textContent ?? '').not.toMatch(/\d+%/)
-  })
-
-  it('豆包办公那一格与那半句都没了;分母按真的摆了几格', () => {
-    renderModule({ quota: { codex: WINDOW_QUOTA } })
-    expect(screen.queryByText('未接入用量')).toBeNull()
-    expect(screen.queryByText(/豆包办公/)).toBeNull()
-    expect(screen.getByText(/项工具可读取/).textContent).toContain('1/1 项工具可读取')
+    expect(screen.queryByLabelText('Codex 剩余额度')).toBeNull()
+    expect(document.querySelector('.creator-usage')).toBeNull()
   })
 
   it('产品研发布局上没有这张卡(消耗数据是另一版面板)', () => {

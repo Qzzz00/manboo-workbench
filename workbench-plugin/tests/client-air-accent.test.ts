@@ -16,7 +16,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const AIR_WIDGETS = ['review', 'notes', 'files', 'publish', 'usage', 'topics'] as const
+// 2026-11-29:消耗数据(usage)随起步层撤了(维护者:消耗数据也要是产品布局的样子),剩五格。
+const AIR_WIDGETS = ['review', 'notes', 'files', 'publish', 'topics'] as const
 
 /** 本体那一个点缀色令牌(`client/neutralStyle.ts` 把它重定义成主文字色)。 */
 const ACCENT_TOKEN = 'var(--dsw-alias-state-business-primary)'
@@ -64,9 +65,9 @@ describe('他那六格里的点缀色', () => {
 
   it('点缀色读的是本体那个令牌,不是另一个写死的颜色', () => {
     // 2026-10-22 起随手记、系统文件夹照评审页重排,颜色直接读本体那套令牌(--wb-*),不再有自己的点缀色;
-    // 其余四格(复盘、发布、消耗、选题)的点缀色仍读那一个令牌。
+    // 其余三格(复盘、发布、选题)的点缀色仍读那一个令牌(消耗那一格 2026-11-29 撤了)。
     const using = AIR_WIDGETS.filter(name => bodyOf(name).includes(ACCENT_TOKEN))
-    expect(using).toEqual(['review', 'publish', 'usage', 'topics'])
+    expect(using).toEqual(['review', 'publish', 'topics'])
     for (const name of ['notes', 'files'] as const) expect(bodyOf(name)).toContain('var(--wb-ink)')
   })
 

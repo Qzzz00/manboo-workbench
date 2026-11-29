@@ -28,7 +28,7 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { act, useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { TaskView, UsageState, XhsView } from '../src/protocol.ts'
+import type { TaskView, XhsView } from '../src/protocol.ts'
 import { TOPIC_PUBLISH_DAY_FIRST } from '../src/server/tasks.ts'
 import { starterWidget } from './helpers/starterLayer.ts'
 
@@ -46,7 +46,7 @@ const FilesModule = starterWidget('files')
 const PublishModule = starterWidget('publish')
 const ReviewModule = starterWidget('review')
 const TodoModule = starterWidget('topics')
-const UsagePanel = starterWidget('usage')
+// 2026-11-29:消耗数据那一格(usage)随起步层一起撤了(两套模板同一个 UsagePanel.tsx),剩五格。
 
 afterEach(cleanup)
 
@@ -286,28 +286,6 @@ describe('六格都渲染得出来(今天真实形状的 /state 夹具)', () => 
     expect(screen.getAllByText('1234').length).toBeGreaterThan(0)
   })
 
-  it('消耗数据', () => {
-    const usage: UsageState = {
-      days: [{
-        date: '2026-10-02',
-        by_project: { 运营: { input: 1000, output: 200, cache_read: 50, cache_write: 10 } },
-        by_model: { 'gpt-5-codex': { input: 1000, output: 200, cache_read: 50, cache_write: 10 } },
-        by_source: { codex: { input: 1000, output: 200, cache_read: 50, cache_write: 10 } },
-        sessions: 1,
-        messages: 4,
-        hour_counts: { 10: 4 },
-      }],
-      sources: { codex: { status: 'ok' }, dsh: { status: 'ok' } },
-      scanned_at: '2026-10-02T06:00:00.000Z',
-    }
-    render(<UsagePanel usage={usage} now="2026-10-02T14:00:00+08:00" />)
-    expect(screen.getByText('AI 创作投入 · 本机留存日志 · 北京时间')).toBeInTheDocument()
-    expect(document.querySelector('.cu-hero strong')?.textContent).toBe('1.3K')
-    // 2026-10-04:没有 token 来源的那几家不在这一格上了;顶上换成了「Codex 剩余额度」那张卡
-    // (额度读不到就照实说「暂未读取」,一个数都不推算 —— 见 client-codex-quota-card-20261004)。
-    expect(screen.queryByText('未接入用量')).toBeNull()
-    expect(screen.getByLabelText('Codex 剩余额度')).toHaveTextContent('暂未读取')
-  })
 })
 
 // ─────────────────── 二、她那几条意图 ───────────────────

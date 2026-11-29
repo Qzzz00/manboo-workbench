@@ -9,13 +9,21 @@
  * - 产品研发模板 → 0.4.89 那一版(`UsagePanel.tsx`,三标签页 总览/项目/模型);
  * - **模板整块缺席也走产品研发那一版** —— 缺省模板就是 product,老客户端与没接模板服务的
  *   那些地方(展示台、手机、一大批用例)于是与 0.4.89 逐字相同。
+ *
+ * ★ 2026-11-29 第二回合:维护者点名「消耗数据、余额 / 额度也要是产品布局的样子」。他那一版是起步层的
+ * 用户层小组件(`小组件/usage`,templates:["ops"]),自带渐变大字与金 / 青 / 粉三色柱 —— 皮肤改不成产品的样子,
+ * 所以**起步层撤掉了那份小组件**:自媒体模板也走 `UsagePanel.tsx`。分叉那一处(用户层小组件替 usage-panel
+ * 那一格)一行没动 —— 谁自己在用户层放一份,照样替。
  */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TemplateStateView, UsageState, WorkbenchState } from '../src/protocol.ts'
 import { PRODUCT_TEMPLATE } from '../src/templates.ts'
 import { UsageModule, usesAirUsagePanel } from '../src/client/UsageModule.tsx'
+import { STARTER_WIDGETS_DIR } from './helpers/starterLayer.ts'
 
 afterEach(cleanup)
 
@@ -70,11 +78,16 @@ function renderModule(template: TemplateStateView | undefined) {
 }
 
 describe('挑哪一版面板', () => {
-  it('运营(自媒体)模板 → 他那一版', () => {
+  it('★ 运营(自媒体)模板 2026-11-29 起也是做产品那一版(起步层不再带他那一版)', () => {
     renderModule(templateView('ops'))
-    expect(document.querySelector('.creator-usage')).not.toBeNull()
-    // 0.4.89 那一版的三标签页不在场。
-    expect(screen.queryByRole('tab', { name: '总览' })).toBeNull()
+    expect(document.querySelector('.creator-usage')).toBeNull()
+    for (const name of ['总览', '项目', '模型']) {
+      expect(screen.getByRole('tab', { name }), name).toBeInTheDocument()
+    }
+  })
+
+  it('起步层里没有 usage 小组件了(新装的机器不会再种一份)', () => {
+    expect(existsSync(join(STARTER_WIDGETS_DIR, 'usage'))).toBe(false)
   })
 
   it('产品研发模板 → 0.4.89 那一版(他自己之前在用的那个)', () => {

@@ -5,16 +5,14 @@
  * 键名带 `ben-wb` 前缀);记的值认不出、或这台浏览器不让读写 localStorage,都退回 All,不报错。
  * 自媒体那一版(`air/usage.js`)归运营同学,缺省仍是「近 7 天」、不记(统筹 10-21 定),由它自己那份用例守着;
  * 这里只钉一条:产品研发这边记下的那一档不会串到它那边去。
+ *
+ * 2026-11-29 第二回合:起步层撤了她那一版(消耗数据两套模板同一个 UsagePanel.tsx),「不串过去」那一条随之撤了。
  */
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { UsageDay, UsageState } from '../src/protocol.ts'
 import { USAGE_RANGE_KEY, UsagePanel } from '../src/client/UsagePanel.tsx'
-import { starterWidget } from './helpers/starterLayer.ts'
-
-// 2026-10-21:这几格搬进了用户层(`user-layer/起步/小组件/`),经本体的加载口装出来。
-const AirUsagePanel = starterWidget('usage')
 
 /** 这套环境里 `window.localStorage` 缺席(同 client-actor-notes):每条用例装一份内存里的。 */
 const stored = new Map<string, string>()
@@ -92,14 +90,5 @@ describe('产品研发那一版:默认 All,记住上次那一档', () => {
 
   it('键名带 ben-wb 前缀', () => {
     expect(USAGE_RANGE_KEY.startsWith('ben-wb.')).toBe(true)
-  })
-})
-
-describe('自媒体那一版不跟着变', () => {
-  it('产品研发这边记下了 All,它那边照旧亮「近 7 天」', () => {
-    stored.set(USAGE_RANGE_KEY, 'all')
-    render(<AirUsagePanel usage={USAGE} now="2026-09-01T10:00:00+08:00" />)
-    expect(screen.getByRole('button', { name: '近 7 天' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '全部记录' })).toHaveAttribute('aria-pressed', 'false')
   })
 })

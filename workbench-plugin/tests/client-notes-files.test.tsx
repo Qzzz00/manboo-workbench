@@ -298,7 +298,11 @@ describe('起步层分模板适配(2026-10-23 第三轮:files 小组件只替 op
     expect(screen.queryByRole('button', { name: 'Wiki' })).toBeNull()
   })
 
-  it('ops:files 格是素材管理小组件 —— 素材入口 8 个分类都在,定位走 /files/reveal', async () => {
+  it('ops:files 格是素材管理小组件 —— 素材入口 8 个分类都在,点一个在格内列出(不弹 Finder)', async () => {
+    // 2026-11-29 第三回合「素材管理格内打开」:点分类不再走 /files/reveal 弹 Finder
+    // (它占窗口槽、跟槽里的应用打架),改成 POST /files/list、内容在这一格里展开。
+    // 钉的是接缝:按钮名字、/files/list 带那一条确切路径、reveal 一条都不发;
+    // 列出之后那一屏长什么样在 client-air-widgets-20261002。
     const calls: { url: string, body: unknown }[] = []
     const assetDirs = Object.fromEntries(
       Array.from({ length: 8 }, (_, index) => [`分类${index + 1}`, `/Users/example/运营/素材/分类${index + 1}`]),
@@ -312,16 +316,31 @@ describe('起步层分模板适配(2026-10-23 第三轮:files 小组件只替 op
       },
       projects: { projects: PATH_PROJECTS, pending: [], scan_errors: [], scanned_at: '2026-10-23T00:00:00.000Z' },
     })
-    render(<WorkbenchOverlay {...props({ state, fetchImpl: fakeFetchPage(() => state, calls) })} />)
+    const page = fakeFetchPage(() => state, calls)
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(url).endsWith('/files/list')) {
+        calls.push({ url: String(url), body: JSON.parse(String(init.body)) })
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true, truncated: false,
+            entries: [{ name: '口播稿.md', path: '/Users/example/运营/素材/分类3/口播稿.md', kind: 'file' }],
+          }),
+        } as unknown as Response
+      }
+      return page(url, init)
+    }) as unknown as typeof fetch
+    render(<WorkbenchOverlay {...props({ state, fetchImpl })} />)
     // ops 布局里 files 的标题是「素材管理」,不是「图谱」。
     await screen.findByRole('heading', { name: '素材管理' })
     await waitFor(() => expect(screen.queryByRole('heading', { name: '消耗数据' })).toBeNull())
     expect(screen.getByRole('button', { name: '素材入口' })).toBeTruthy()
     for (let index = 1; index <= 8; index += 1) {
-      expect(screen.getByRole('button', { name: `定位分类${index}` })).toBeTruthy()
+      expect(screen.getByRole('button', { name: `打开分类${index}` })).toBeTruthy()
     }
-    await userEvent.click(screen.getByRole('button', { name: '定位分类3' }))
-    await waitFor(() => expect(calls.some(c => c.url.endsWith('/files/reveal'))).toBe(true))
-    expect(calls.find(c => c.url.endsWith('/files/reveal'))?.body).toEqual({ path: '/Users/example/运营/素材/分类3' })
+    await userEvent.click(screen.getByRole('button', { name: '打开分类3' }))
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/files/list'))).toBe(true))
+    expect(calls.find(c => c.url.endsWith('/files/list'))?.body).toEqual({ path: '/Users/example/运营/素材/分类3' })
+    expect(calls.some(c => c.url.endsWith('/files/reveal'))).toBe(false)
   })
 })

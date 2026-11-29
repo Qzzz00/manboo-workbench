@@ -202,6 +202,9 @@ describe('②「项目」在运营模板里叫「账号」', () => {
   // 2026-10-22「总览」也退役:接了任务账这格就是协作区,没有展示模式那一排;存着 board 的老布局照样。
   it('老布局存着看板:账号区那格就是协作区,没有「总览」那一排,也没有「未归账号」', async () => {
     await renderLandscape(opsState({
+      // 协作区要 /state.collab_enabled 为真才画(Workbench.tsx 的 collabOn)—— 2026-11-29 补上,
+      // 之前这条夹具漏了它,协作区整格不画,钉的东西一样没钉到。
+      collab_enabled: true,
       layout: {
         modules: OPS_TEMPLATE.portrait.map(m => ({ ...m })),
         butler: { corner: 'br', min: false },
@@ -722,21 +725,37 @@ describe('⑥ 素材管理:七个固定子文件夹', () => {
   it('七颗按钮,名字与顺序照 Ben 的草图', async () => {
     await renderLandscape(opsState())
     const row = document.querySelector('.cf-grid')
+    // 2026-11-29 第三回合「格内打开」:按钮可访问名从「定位<名>」换成「打开<名>」。
     const names = [...(row?.querySelectorAll('button') ?? [])]
-      .map(n => (n.getAttribute('aria-label') ?? '').replace(/^定位/, ''))
+      .map(n => (n.getAttribute('aria-label') ?? '').replace(/^打开/, ''))
     // 「账号」那个文件夹也在模板的 folders 里,但它不是素材 —— 这一行按 asset_dirs 的顺序出,
     // 账号排在最前面(模板里它就在第一条)。这里只确认七个素材子文件夹一个不少、顺序对。
     for (const dir of OPS_ASSET_DIRS) expect(names).toContain(dir)
     expect(names.filter(n => (OPS_ASSET_DIRS as readonly string[]).includes(n ?? ''))).toEqual([...OPS_ASSET_DIRS])
   })
 
-  it('点一个 → 在 Finder 里打开那个绝对路径', async () => {
+  it('点一个 → 在这一格里列出(POST /files/list 带那个绝对路径),不弹 Finder', async () => {
+    // 2026-11-29 第三回合:不再走 /files/reveal 弹 Finder(它占窗口槽、跟槽里的应用打架)。
+    // 列出之后那一屏(双击打开 / 复制 / 拖出)在 client-air-widgets-20261002。
     const calls: { url: string, body: unknown }[] = []
-    await renderLandscape(opsState(), calls)
-    act(() => { screen.getByRole('button', { name: '定位脚本' }).click() })
-    await waitFor(() => expect(calls.some(c => c.url.endsWith('/files/reveal'))).toBe(true))
-    expect(calls.find(c => c.url.endsWith('/files/reveal'))?.body)
+    const p = props(opsState(), calls)
+    const base = p.serviceFetch as (url: string, init?: RequestInit) => Promise<Response>
+    p.serviceFetch = (async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(url).endsWith('/files/list')) {
+        calls.push({ url: String(url), body: JSON.parse(String(init.body)) })
+        return { ok: true, json: async () => ({ ok: true, truncated: false, entries: [] }) } as unknown as Response
+      }
+      return base(url, init)
+    }) as typeof fetch
+    setViewport(2560, 1440)
+    render(<WorkbenchOverlay {...p} />)
+    await screen.findByRole('heading', { name: '工作台' })
+    await waitFor(() => expect(document.querySelector('.ben-wb__land-deck')).not.toBeNull())
+    act(() => { screen.getByRole('button', { name: '打开脚本' }).click() })
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/files/list'))).toBe(true))
+    expect(calls.find(c => c.url.endsWith('/files/list'))?.body)
       .toEqual({ path: '/Users/example/运营/素材/脚本' })
+    expect(calls.some(c => c.url.endsWith('/files/reveal'))).toBe(false)
   })
 
   /*

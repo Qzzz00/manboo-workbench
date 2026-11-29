@@ -224,6 +224,7 @@ import { createFeedService, defaultFeedConfigFile, defaultFeedFile } from './ser
 import { createFeedDigContext } from './server/feedDig.ts'
 import { createAidjService, defaultAidjConfigFile } from './server/aidj.ts'
 import { createNotesService, defaultNotesFile } from './server/notes.ts'
+import { createDeskService, defaultDeskFile } from './server/opsDesk.ts'
 import { createHighlightService } from './server/highlight.ts'
 import { createDshSessionFeed, type DshEventLike, type DshSessionFeed } from './server/dshSessionFeed.ts'
 import { createButlerLifecycle } from './server/butlerLifecycle.ts'
@@ -1079,6 +1080,8 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
   // 随手记(PRD §5.5,2026-08-25 版面重排起落盘)。纯文件服务,不需要壳/registry 那一套依赖,
   // 落盘 ~/.dsh/workbench/notes.json(与 dock.json/scenes.json 同目录同规格)。
   const notes = createNotesService({ file: defaultNotesFile(home) })
+  // 自媒体工作台的小账本(2026-11-29 第三回合):周 / 月目标、AI 工具充值记录、今日待办的手排顺序。
+  const desk = createDeskService({ file: defaultDeskFile(home) })
 
   // Claude 会话恢复(2026-09-02):hook 是推送、会话表只在内存里,重启前就在跑的会话
   // 要等下一次 hook 才会重现——真机现场:Ben 两个 Claude 会话在跑,标签一个气泡都没有。
@@ -4159,6 +4162,7 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     onboardingTurns,
     routines,
     notes,
+    desk,
     highlight,
     peakSchedule,
     sentinel,

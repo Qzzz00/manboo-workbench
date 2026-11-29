@@ -261,6 +261,7 @@ import { DIG_MAX_TURNS, digConclusionPrompt, digPrompt } from './feed.ts'
 import type { FeedDigContext } from './feedDig.ts'
 import type { AidjService } from './aidj.ts'
 import type { NotesService } from './notes.ts'
+import type { DeskService } from './opsDesk.ts'
 import type { GraphifyService } from './graphify.ts'
 import type { ArchifyService } from './archify.ts'
 import type { RevealService } from './reveal.ts'
@@ -558,7 +559,8 @@ import { revisionNoteOf, revisionStyleOfDiff } from './styleHabits.ts'
 import { DEFAULT_COMPOSER_MODE, isTaskAssigneeValue } from '../protocol.ts'
 import type { SessionView as ItemSessionView, TasksState as ItemTasksState } from '../protocol.ts'
 import type { SessionPlaced, SessionProposal } from '../protocol.ts'
-import { TODAY_VIEWS, TODAY_VIEW_TITLES } from '../protocol.ts'
+import { DESK_COST_TOOLS, TODAY_VIEWS, TODAY_VIEW_TITLES } from '../protocol.ts'
+import type { DeskCostTool } from '../protocol.ts'
 import type { TodayViewStyle } from '../protocol.ts'
 import {
   DELEGATE_DEFAULT_TEXT, EXPERIMENT_OFF_LINE, FIRST_USE_SAY, audienceOf, experimentOfUnderstanding, experimentsOf,
@@ -1412,6 +1414,11 @@ export interface StartWorkbenchServerOptions {
   sentinel?: SentinelService
   /** 随手记(2026-08-25 版面重排)。不传就 /note/* 404「随手记未启用」,/state.notes 缺省。 */
   notes?: NotesService
+  /**
+   * 自媒体工作台的小账本(2026-11-29 第三回合):周 / 月目标、AI 工具充值记录、今日待办的手排顺序。
+   * 不传就 /desk/* 404,/state.desk 缺省;做产品模板下 /state 也不给。
+   */
+  desk?: DeskService
   /**
    * Graphify 图谱(2026-10-23,卡「系统文件夹改成Graphify图谱」):「图谱」那一格嵌
    * graphify 产出的 graph.html。不传就 /graphify/* 404「图谱未启用」。
@@ -2619,7 +2626,7 @@ export async function startWorkbenchServer(
     feed,
     aidj,
     modules, userLayer, devTool, layoutAsk, meeting, callRecords, evolve,
-    daily, onAppsChanged, usage, tasks, notes, graphify, archify, codexReconcile, claudeRecover, waitingPump, sessionAnswer, peakSchedule,
+    daily, onAppsChanged, usage, tasks, notes, desk, graphify, archify, codexReconcile, claudeRecover, waitingPump, sessionAnswer, peakSchedule,
     sentinel, reveal, layoutSnapshot, highlight, butlerSession, butler, connector, onboarding, authorization, routines,
     materialize,
     callOut,
@@ -6480,6 +6487,10 @@ export async function startWorkbenchServer(
             },
           }),
       ...(notesList === undefined ? {} : { notes: notesList }),
+      // 小账本(2026-11-29 第三回合):只在非缺省模板下给,做产品的 /state 一个字不多;读坏了就当没有。
+      ...(desk === undefined || template === undefined || template.current().id === DEFAULT_TEMPLATE_ID
+        ? {}
+        : await desk.view().then(view => ({ desk: view }), () => ({}))),
       ...(butlerView === undefined ? {} : { butler: butlerView }),
       ...(connectorView === undefined ? {} : { connector: connectorView }),
       // list() 同样是同步的,不进上面那个 Promise.all。
@@ -11324,6 +11335,68 @@ export async function startWorkbenchServer(
       const removed = await notes.remove(raw.id)
       broadcast({ kind: 'snapshot', state: await composeState() })
       sendJson(res, 200, { ok: removed })
+      return
+    }
+
+    /**
+     * 自媒体工作台的小账本(2026-11-29 第三回合):周 / 月目标、AI 工具充值记录、今日待办的手排顺序。
+     * 同随手记那道门:只认本机(这是她自己的账,不给远端写入口)。参数在这里校验,不对就 400、一个字不写。
+     *
+     *   POST /desk/goals        { week?, month? }          至少给一样;各 ≤ 2000 字
+     *   POST /desk/cost/add     { tool, amount, at? }      tool ∈ Codex / Claude / Kimi;amount 正数;at = YYYY-MM-DD(缺省今天)
+     *   POST /desk/cost/remove  { id }
+     *   POST /desk/order        { ids: string[] }          今日待办拖完那一刻的顺序(整组替换)
+     */
+    if (path.startsWith('/desk/') && req.method === 'POST') {
+      if (!trusted) { sendJson(res, 403, { error: '只能在本机记' }); return }
+      if (desk === undefined) { sendJson(res, 404, { error: '小账本未启用' }); return }
+      const text = await readBody(req)
+      let body: unknown
+      try { body = JSON.parse(text) } catch { sendJson(res, 400, { error: 'body 不是合法 JSON' }); return }
+      const raw = (body ?? {}) as Record<string, unknown>
+      if (path === '/desk/goals') {
+        const week = raw.week
+        const month = raw.month
+        if (week === undefined && month === undefined) { sendJson(res, 400, { error: 'week / month 至少给一样' }); return }
+        for (const value of [week, month]) {
+          if (value !== undefined && (typeof value !== 'string' || value.length > 2000)) { sendJson(res, 400, { error: 'week / month 必须是 2000 字以内的字符串' }); return }
+        }
+        const goals = await desk.setGoals({
+          ...(typeof week === 'string' ? { week } : {}),
+          ...(typeof month === 'string' ? { month } : {}),
+        })
+        broadcast({ kind: 'snapshot', state: await composeState() })
+        sendJson(res, 200, { ok: true, goals })
+        return
+      }
+      if (path === '/desk/cost/add') {
+        if (!(DESK_COST_TOOLS as readonly unknown[]).includes(raw.tool)) { sendJson(res, 400, { error: `tool 只认 ${DESK_COST_TOOLS.join(' / ')}` }); return }
+        const amount = raw.amount
+        if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) { sendJson(res, 400, { error: 'amount 必须是正数(元)' }); return }
+        const at = raw.at === undefined ? localDayOf(new Date()) : raw.at
+        if (typeof at !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(at)) { sendJson(res, 400, { error: 'at 必须是 YYYY-MM-DD' }); return }
+        const record = await desk.addCost({ tool: raw.tool as DeskCostTool, amount: Math.round(amount * 100) / 100, at })
+        broadcast({ kind: 'snapshot', state: await composeState() })
+        sendJson(res, 200, { ok: true, record })
+        return
+      }
+      if (path === '/desk/cost/remove') {
+        if (typeof raw.id !== 'string' || raw.id === '') { sendJson(res, 400, { error: 'id 必须是非空字符串' }); return }
+        const removed = await desk.removeCost(raw.id)
+        broadcast({ kind: 'snapshot', state: await composeState() })
+        sendJson(res, 200, { ok: removed })
+        return
+      }
+      if (path === '/desk/order') {
+        if (!Array.isArray(raw.ids) || raw.ids.length > 500 || !raw.ids.every(one => typeof one === 'string')) {
+          sendJson(res, 400, { error: 'ids 必须是字符串数组(≤ 500)' }); return
+        }
+        const ids = await desk.setTodayOrder(raw.ids as string[])
+        broadcast({ kind: 'snapshot', state: await composeState() })
+        sendJson(res, 200, { ok: true, ids })
+        return
+      }
+      sendJson(res, 404, { error: '没有这条小账本路由' })
       return
     }
 
@@ -19968,7 +20041,7 @@ export async function startFromEnv(
     | 'calendar' | 'runCommand' | 'runInCwd' | 'selfUpdate'
     | 'helper' | 'orchestrator' | 'scenes' | 'template' | 'xhs' | 'collect' | 'registry' | 'dock' | 'brief' | 'feed' | 'aidj'
     | 'modules' | 'userLayer' | 'moduleOrigin' | 'devTool' | 'layoutAsk' | 'evolve' | 'rules' | 'prompts' | 'collectors'
-    | 'onAppsChanged' | 'usage' | 'tasks' | 'notes' | 'graphify' | 'archify' | 'codexReconcile' | 'daily' | 'claudeRecover' | 'waitingPump' | 'sessionAnswer'
+    | 'onAppsChanged' | 'usage' | 'tasks' | 'notes' | 'desk' | 'graphify' | 'archify' | 'codexReconcile' | 'daily' | 'claudeRecover' | 'waitingPump' | 'sessionAnswer'
     | 'peakSchedule' | 'sentinel' | 'model' | 'modelAutoSetup' | 'onboardingWarm'
     | 'reveal' | 'layoutSnapshot' | 'highlight' | 'butlerSession' | 'butler' | 'connector' | 'meeting' | 'callRecords' | 'pairing' | 'machineId' | 'lan' | 'paths'
     | 'onboarding' | 'materialize' | 'authorization' | 'appearance' | 'onboardingTurns' | 'projectBrief'

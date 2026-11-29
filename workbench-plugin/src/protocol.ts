@@ -2062,6 +2062,11 @@ export interface WorkbenchState {
    */
   today_todos?: TodayTodosView
   /**
+   * 自媒体工作台的小账本(2026-11-29 第三回合):周 / 月目标、AI 工具充值记录、今日待办的手排顺序。
+   * 只在非缺省模板下给(做产品的 /state 一个字不多);服务端没接小账本时缺席。
+   */
+  desk?: DeskView
+  /**
    * 这台工作台的名字(2026-09-17 手机登录流程交接第四节 A 条):与 mDNS 广播的那一份**同一来源**,
    * 手机设置页「已登录:工作台 · <主机名>」读它;没配局域网那一段时缺席,手机退回配对时记下的名字、再退回 IP。
    */
@@ -8021,6 +8026,26 @@ export interface TodayTodoGroup {
 }
 
 /** `/state.today_todos`。`date` / `tomorrow` 按电脑本机时区算(「延到明天」写的就是 `tomorrow`)。 */
+/** 「AI 工具使用成本」看板认的那几家(2026-11-29 第三回合,维护者点名:Codex / Claude / Kimi)。 */
+export const DESK_COST_TOOLS = ['Codex', 'Claude', 'Kimi'] as const
+export type DeskCostTool = typeof DESK_COST_TOOLS[number]
+
+/** 一笔充值(手动记账)。`at` 是充值那一天(`YYYY-MM-DD`,电脑本机日期);金额按她记的原样,单位元。 */
+export interface DeskCostRecord {
+  id: string
+  tool: DeskCostTool
+  amount: number
+  at: string
+  created_at: string
+}
+
+/** 小账本(`/state.desk`):周 / 月目标、充值记录(新的在前)、今日待办的手排顺序(事项 id)。 */
+export interface DeskView {
+  goals: { week: string, month: string }
+  cost: readonly DeskCostRecord[]
+  today_order: readonly string[]
+}
+
 export interface TodayTodosView {
   date: string
   tomorrow: string

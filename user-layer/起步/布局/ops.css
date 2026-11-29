@@ -60,8 +60,11 @@
   background:var(--wb-surface-bg);
 }
 
+/* .ben-wb__butler 不在这份名单里(2026-11-28,移植 fix/collab-receipt-1128 d6007a6):
+   浮窗靠 position:fixed 钉在视口四角(不可改清单第 1 条),这里的 position:relative
+   会把它打回文档流,整张浮窗掉到左边缘出屏——「找不到事务官入口」就是它。 */
 /* 所有小组件使用同一层级、边框、圆角与阴影。 */
-.ben-wb[data-template=ops] :is(.ben-wb__card,.ben-wb__module,.ben-wb__wg,.ben-wb__butler,.ben-wb__footbar,.ben-wb__daily-pop){
+.ben-wb[data-template=ops] :is(.ben-wb__card,.ben-wb__module,.ben-wb__wg,.ben-wb__footbar,.ben-wb__daily-pop){
   position:relative;
   isolation:isolate;
   border-color:var(--wb-ops-edge);

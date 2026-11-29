@@ -69,4 +69,12 @@ export const PIPELINE_STYLE = `
 .ben-wb__pipeline-meta [data-kind="published"] { color: var(--dsw-alias-label-tertiary); }
 
 .ben-wb__pipeline-deck { min-width: min(880px, 80vw); max-height: 72vh; overflow: auto; }
+
+/* 弹层里指挥台整段被裁掉(2026-11-29 真机):card--fill 与 topics-scroll 那套
+   「flex:1 + min-height:0 + overflow:hidden」是为看板格(高度有界)写的;
+   弹层高度由内容撑,这套会把滚动区压成 0 高、只看得见底部那句流程提示。
+   弹层自己滚(上面的 max-height:72vh),里层放开交给内容。 */
+.ben-wb__pipeline-deck .ben-wb__card--fill { flex: none; height: auto; }
+.ben-wb__pipeline-deck .ben-wb__topics-scroll { flex: none; overflow-y: visible; }
+.ben-wb__pipeline-deck .ben-wb__topics-list { overflow-y: visible; }
 `

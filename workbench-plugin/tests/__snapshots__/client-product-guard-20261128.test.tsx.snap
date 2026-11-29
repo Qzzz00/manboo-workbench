@@ -1,0 +1,223 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`做产品模板:渲染结果与改动前逐字相同 > 横屏(2560×1440)骨架 1`] = `
+"== .ben-wb__layoutbar
+<div class="ben-wb__layoutbar" hidden="">
+== .ben-wb__body
+<div class="ben-wb__body" data-orientation="landscape">
+  <div class="ben-wb__land-band" style="flex: 0 0 calc(76% - 11px);">
+    <div class="ben-wb__land-rail" role="group" aria-label="窗位应用栏" data-land-region="rail">
+      <div class="ben-wb__dock">
+        <div class="ben-wb__dock-tabs" role="group" aria-label="窗位叠标签">
+          <span class="ben-wb__dock-tab" draggable="true" data-current="true" data-dragging="false" data-running="true">
+            <button class="ben-wb__dock-tab-name" type="button">
+              <span class="ben-wb__agenticon" style="width: 16px; height: 16px;">
+                <img class="ben-wb__agenticon-img" aria-hidden="true">
+            <button class="ben-wb__dock-tab-close" aria-label="放出 Claude" type="button">
+      <span class="ben-wb__devtool">
+        <button class="ben-wb__devtool-btn" type="button">
+          <svg class="ben-wb__devtool-icon" aria-hidden="true">
+          <span class="ben-wb__devtool-name">
+    <div class="ben-wb__split" role="separator" aria-label="调整 窗位应用栏 与 窗口槽 的宽度占比" data-dragging="false" data-split-axis="vertical">
+      <span class="ben-wb__split-grip" aria-hidden="true">
+    <div class="ben-wb__land-stage" style="flex: 1 1 64%; min-width: 0px;" data-land-region="stage">
+      <div class="ben-wb__mod" style="flex: 1 1 0px; min-height: 0px; min-width: 0px;" data-module-box="slot">
+        <div class="ben-wb__modhead ben-wb__modhead--outside" data-widget-draggable="false">
+          <h2 class="ben-wb__ttl"> «窗口槽»
+          <span class="ben-wb__slotmodes" role="group" aria-label="窗口槽里放什么">
+          <div class="ben-wb__modbtns" role="group" aria-label="窗口槽 布局操作">
+            <button aria-label="窗口槽 收起" type="button">
+              <svg aria-hidden="true">
+        <section class="ben-wb__card--fill">
+          <div class="ben-wb__slot-stack" data-hover="false">
+            <div class="ben-wb__slot">
+              <p class="ben-wb__slot-warn" role="status">
+              <div class="ben-fx" data-fx="slot-hover" data-fx-active="false" data-fx-kind="rotate" data-fx-resting="false">
+                <div class="ben-wb__slot-body" data-hover="false" data-snapped="false">
+    <div class="ben-wb__split" role="separator" aria-label="调整 窗口槽 与 项目区 的宽度占比" data-dragging="false" data-split-axis="vertical">
+      <span class="ben-wb__split-grip" aria-hidden="true">
+    <div class="ben-wb__land-side" style="flex: 1 1 36%; min-width: 0px;" data-land-region="side">
+      <div class="ben-wb__mod" style="flex: 50 1 0px; min-height: 0px; min-width: 0px;" data-module-box="projects">
+        <div class="ben-wb__modhead ben-wb__modhead--outside" data-widget-draggable="false">
+          <h2 class="ben-wb__ttl"> «项目区»
+          <div class="ben-wb__modbtns" role="group" aria-label="项目区 布局操作">
+            <button aria-label="项目区 收起" type="button">
+              <svg aria-hidden="true">
+        <section class="ben-wb__card ben-wb__card--fill ben-wb__projects">
+          <div class="ben-wb__scroll">
+            <p class="ben-wb__pj-scanerr">
+  <div class="ben-wb__split ben-wb__split--h" role="separator" aria-label="调整 主区 与 底部一排 的高度占比" data-dragging="false" data-split-axis="horizontal">
+    <span class="ben-wb__split-grip" aria-hidden="true">
+  <div class="ben-wb__land-deck" style="flex: 0 0 24%;" data-land-region="deck">
+    <div class="ben-wb__mod" style="flex: 25 1 0px; min-height: 0px; min-width: 0px;" data-module-box="usage">
+      <section class="ben-wb__card ben-wb__card--fill">
+        <div class="ben-wb__modhead" aria-label="消耗数据，可拖动调整位置" data-widget-draggable="true">
+          <h2 class="ben-wb__ttl"> «消耗数据»
+          <div class="ben-wb__modbtns" role="group" aria-label="消耗数据 布局操作">
+            <button aria-label="消耗数据 收起" type="button">
+              <svg aria-hidden="true">
+        <div class="ben-wb__scroll">
+          <p class="ben-wb__empty">
+    <div class="ben-wb__split" role="separator" aria-label="调整 消耗数据 与 余额 / 额度 的宽度占比" data-dragging="false" data-split-axis="vertical">
+      <span class="ben-wb__split-grip" aria-hidden="true">
+    <div class="ben-wb__mod" style="flex: 25 1 0px; min-height: 0px; min-width: 0px;" data-module-box="quota">
+      <section class="ben-wb__card ben-wb__card--fill">
+        <div class="ben-wb__modhead" aria-label="余额 / 额度，可拖动调整位置" data-widget-draggable="true">
+          <h2 class="ben-wb__ttl"> «余额 / 额度»
+          <div class="ben-wb__modbtns" role="group" aria-label="余额 / 额度 布局操作">
+            <button aria-label="余额 / 额度 收起" type="button">
+              <svg aria-hidden="true">
+        <div class="ben-wb__scroll">
+          <div class="ben-wb__usage-quotagrid" role="list" aria-label="客户端余额与额度">
+            <div class="ben-wb__usage-q" role="listitem" aria-label="DeepSeek" data-kind="balance" data-level="ok">
+              <div class="ben-wb__usage-qhead">
+                <span class="ben-wb__usage-qname">
+                <span class="ben-wb__usage-qval" data-level="ok">
+              <details class="ben-wb__usage-qdetails">
+                <summary data-phase="offpeak">
+                <p class="ben-wb__usage-qnote">
+    <div class="ben-wb__split" role="separator" aria-label="调整 余额 / 额度 与 随手记 的宽度占比" data-dragging="false" data-split-axis="vertical">
+      <span class="ben-wb__split-grip" aria-hidden="true">
+    <div class="ben-wb__mod" style="flex: 25 1 0px; min-height: 0px; min-width: 0px;" data-module-box="notes">
+      <section class="ben-wb__card ben-wb__card--fill">
+        <div class="ben-wb__modhead" aria-label="随手记，可拖动调整位置" data-widget-draggable="true">
+          <h2 class="ben-wb__ttl"> «随手记»
+          <span class="ben-wb__modhead-aside">
+            <button class="creator-notes-all" type="button">
+              <svg class="wb-ui-ico" aria-hidden="true">
+          <div class="ben-wb__modbtns" role="group" aria-label="随手记 布局操作">
+            <button aria-label="随手记 收起" type="button">
+              <svg aria-hidden="true">
+        <div class="creator-notes">
+          <form class="creator-notes-compose">
+            <textarea aria-label="记录灵感或当天安排">
+            <div class="creator-notes-compose-foot">
+              <span class="creator-notes-hint">
+              <button class="creator-notes-save" type="submit">
+          <div class="creator-notes-empty">
+            <svg class="wb-ui-ico" aria-hidden="true">
+            <strong>
+            <p>
+    <div class="ben-wb__split" role="separator" aria-label="调整 随手记 与 图谱 的宽度占比" data-dragging="false" data-split-axis="vertical">
+      <span class="ben-wb__split-grip" aria-hidden="true">
+    <div class="ben-wb__mod" style="flex: 25 1 0px; min-height: 0px; min-width: 0px;" data-module-box="files">
+      <section class="ben-wb__card--fill" style="flex: 1 1 0%; min-height: 0px; height: 100%; display: flex; flex-direction: column;">
+        <div class="ben-wb__modhead" aria-label="图谱，可拖动调整位置" data-widget-draggable="true">
+          <h2 class="ben-wb__ttl"> «图谱»
+          <div class="ben-wb__modbtns" role="group" aria-label="图谱 布局操作">
+            <button aria-label="图谱 收起" type="button">
+              <svg aria-hidden="true">
+        <p class="ben-wb__graph-note" role="status">"
+`;
+
+exports[`做产品模板:渲染结果与改动前逐字相同 > 竖屏(1200×1900)骨架 1`] = `
+"== .ben-wb__layoutbar
+<div class="ben-wb__layoutbar" hidden="">
+== .ben-wb__body
+<div class="ben-wb__body" data-orientation="portrait">
+  <div class="ben-wb__row" style="flex: 0 0 34%;">
+    <div class="ben-wb__mod" style="flex: 0 1 60%; min-width: 0px; min-height: 0px; height: 100%;" data-module-box="projects">
+      <div class="ben-wb__modhead ben-wb__modhead--outside" aria-label="项目区，可拖动调整位置" data-widget-draggable="true">
+        <h2 class="ben-wb__ttl"> «项目区»
+        <div class="ben-wb__modbtns" role="group" aria-label="项目区 布局操作">
+          <button aria-label="项目区 收起" type="button">
+            <svg aria-hidden="true">
+      <section class="ben-wb__card ben-wb__card--fill ben-wb__projects">
+        <div class="ben-wb__scroll">
+          <p class="ben-wb__pj-scanerr">
+      <div class="ben-wb__mod-handle" aria-label="项目区 调整高度" data-dragging="false">
+        <span class="ben-wb__mod-handle-grip" aria-hidden="true">
+    <div class="ben-wb__split" role="separator" aria-label="调整 项目区 与 消耗数据 的宽度占比" data-dragging="false" data-split-axis="vertical">
+      <span class="ben-wb__split-grip" aria-hidden="true">
+    <div class="ben-wb__col" style="flex: 0 1 40%; min-width: 0px;">
+      <div class="ben-wb__mod" style="flex: 64.70588235294117 1 0px; min-height: 0px; min-width: 0px;" data-module-box="usage">
+        <section class="ben-wb__card ben-wb__card--fill">
+          <div class="ben-wb__modhead" aria-label="消耗数据，可拖动调整位置" data-widget-draggable="true">
+            <h2 class="ben-wb__ttl"> «消耗数据»
+            <div class="ben-wb__modbtns" role="group" aria-label="消耗数据 布局操作">
+              <button aria-label="消耗数据 收起" type="button">
+                <svg aria-hidden="true">
+          <div class="ben-wb__scroll">
+            <p class="ben-wb__empty">
+        <div class="ben-wb__mod-handle" aria-label="消耗数据 调整高度" data-dragging="false">
+          <span class="ben-wb__mod-handle-grip" aria-hidden="true">
+      <div class="ben-wb__mod" style="flex: 35.294117647058826 1 0px; min-height: 0px; min-width: 0px;" data-module-box="quota">
+        <section class="ben-wb__card ben-wb__card--fill">
+          <div class="ben-wb__modhead" aria-label="余额 / 额度，可拖动调整位置" data-widget-draggable="true">
+            <h2 class="ben-wb__ttl"> «余额 / 额度»
+            <div class="ben-wb__modbtns" role="group" aria-label="余额 / 额度 布局操作">
+              <button aria-label="余额 / 额度 收起" type="button">
+                <svg aria-hidden="true">
+          <div class="ben-wb__scroll">
+            <div class="ben-wb__usage-quotagrid" role="list" aria-label="客户端余额与额度">
+              <div class="ben-wb__usage-q" role="listitem" aria-label="DeepSeek" data-kind="balance" data-level="ok">
+                <div class="ben-wb__usage-qhead">
+                  <span class="ben-wb__usage-qname">
+                  <span class="ben-wb__usage-qval" data-level="ok">
+                <details class="ben-wb__usage-qdetails">
+                  <summary data-phase="offpeak">
+                  <p class="ben-wb__usage-qnote">
+        <div class="ben-wb__mod-handle" aria-label="余额 / 额度 调整高度" data-dragging="false">
+          <span class="ben-wb__mod-handle-grip" aria-hidden="true">
+  <div class="ben-wb__mod" style="flex: 0 0 42%; min-height: 0px;" data-module-box="slot">
+    <div class="ben-wb__modhead ben-wb__modhead--outside" aria-label="窗口槽，可拖动调整位置" data-widget-draggable="true">
+      <h2 class="ben-wb__ttl"> «窗口槽»
+      <span class="ben-wb__slotmodes" role="group" aria-label="窗口槽里放什么">
+      <div class="ben-wb__modbtns" role="group" aria-label="窗口槽 布局操作">
+        <button aria-label="窗口槽 收起" type="button">
+          <svg aria-hidden="true">
+    <section class="ben-wb__card--fill">
+      <div class="ben-wb__dock">
+        <div class="ben-wb__dock-tabs" role="group" aria-label="窗位叠标签">
+          <span class="ben-wb__dock-tab" draggable="true" data-current="true" data-dragging="false" data-running="true">
+            <button class="ben-wb__dock-tab-name" type="button">
+              <span class="ben-wb__agenticon" style="width: 16px; height: 16px;">
+                <img class="ben-wb__agenticon-img" aria-hidden="true">
+            <button class="ben-wb__dock-tab-close" aria-label="放出 Claude" type="button">
+          <span class="ben-wb__devtool">
+            <button class="ben-wb__devtool-btn" type="button">
+              <svg class="ben-wb__devtool-icon" aria-hidden="true">
+              <span class="ben-wb__devtool-name">
+      <div class="ben-wb__slot-stack" data-hover="false">
+        <div class="ben-wb__slot">
+          <p class="ben-wb__slot-warn" role="status">
+          <div class="ben-fx" data-fx="slot-hover" data-fx-active="false" data-fx-kind="rotate" data-fx-resting="false">
+            <div class="ben-wb__slot-body" data-hover="false" data-snapped="false">
+    <div class="ben-wb__mod-handle" aria-label="窗口槽 调整高度" data-dragging="false">
+      <span class="ben-wb__mod-handle-grip" aria-hidden="true">
+  <div class="ben-wb__row" style="flex: 0 0 24%;">
+    <div class="ben-wb__mod" style="flex: 0 1 40%; min-width: 0px; min-height: 0px; height: 100%;" data-module-box="notes">
+      <section class="ben-wb__card ben-wb__card--fill">
+        <div class="ben-wb__modhead" aria-label="随手记，可拖动调整位置" data-widget-draggable="true">
+          <h2 class="ben-wb__ttl"> «随手记»
+          <span class="ben-wb__modhead-aside">
+            <button class="creator-notes-all" type="button">
+              <svg class="wb-ui-ico" aria-hidden="true">
+          <div class="ben-wb__modbtns" role="group" aria-label="随手记 布局操作">
+            <button aria-label="随手记 收起" type="button">
+              <svg aria-hidden="true">
+        <div class="creator-notes">
+          <form class="creator-notes-compose">
+            <textarea aria-label="记录灵感或当天安排">
+            <div class="creator-notes-compose-foot">
+              <span class="creator-notes-hint">
+              <button class="creator-notes-save" type="submit">
+          <div class="creator-notes-empty">
+            <svg class="wb-ui-ico" aria-hidden="true">
+            <strong>
+            <p>
+      <div class="ben-wb__mod-handle" aria-label="随手记 调整高度" data-dragging="false">
+        <span class="ben-wb__mod-handle-grip" aria-hidden="true">
+    <div class="ben-wb__split" role="separator" aria-label="调整 随手记 与 图谱 的宽度占比" data-dragging="false" data-split-axis="vertical">
+      <span class="ben-wb__split-grip" aria-hidden="true">
+    <div class="ben-wb__mod" style="flex: 0 1 60%; min-width: 0px; min-height: 0px; height: 100%;" data-module-box="files">
+      <section class="ben-wb__card--fill" style="flex: 1 1 0%; min-height: 0px; height: 100%; display: flex; flex-direction: column;">
+        <div class="ben-wb__modhead" aria-label="图谱，可拖动调整位置" data-widget-draggable="true">
+          <h2 class="ben-wb__ttl"> «图谱»
+          <div class="ben-wb__modbtns" role="group" aria-label="图谱 布局操作">
+            <button aria-label="图谱 收起" type="button">
+              <svg aria-hidden="true">
+        <p class="ben-wb__graph-note" role="status">
+      <div class="ben-wb__mod-handle" aria-label="图谱 调整高度" data-dragging="false">
+        <span class="ben-wb__mod-handle-grip" aria-hidden="true">"
+`;

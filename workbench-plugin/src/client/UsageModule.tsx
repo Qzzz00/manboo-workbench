@@ -10,6 +10,11 @@
  * ★ 2026-10-21(卡「分层第一刀」):他那一版面板搬进了用户层(`user-layer/起步/小组件/usage/`),
  * 分流从这里的 if 变成那份 widget.json 里的 `templates: ["ops"]` —— 这一格里面那块面板是
  * 用户层能替的一格(`usage-panel`),没装 / 坏了 / 不是运营模板都画本体这一版。
+ *
+ * ★ 2026-11-29(自媒体布局第二回合):维护者点名「消耗数据、余额 / 额度也要是产品布局的样子」——
+ * 起步层**不再带**他那一版(`小组件/usage` 撤了),新装的机器上自媒体模板也画本体这一版;
+ * 已经种过那份小组件的机器,落机时把用户层里那一份挪开即可。这个文件一行行为没改:
+ * 谁自己在用户层放一份替 `usage-panel` 的小组件,照样替。
  */
 
 import type { ReactNode } from 'react'
@@ -32,6 +37,9 @@ import type { EmptyView } from './emptyState.ts'
  * 判据(2026-10-23,分层二刀二):模板 id 是不是缺省那个 —— 运营模板的内容搬进了用户层
  * `布局/ops.json`,本体不再认识 "ops" 这个名字;「她选过做产品之外的一套」与旧行为逐字一致
  * (那时只有 ops 这一套非缺省模板),用户层加的别的非缺省模板也用她那一版面板的同一条路。
+ *
+ * 2026-11-29 起这只是「这一格**可以**被用户层那一版替」的判据,画不画由用户层里有没有那份小组件决定
+ * (起步层已经不带了);渲染不读它,只有用例与注释引用。
  */
 export function usesAirUsagePanel(template: TemplateStateView | undefined): boolean {
   return template !== undefined && template.id !== DEFAULT_TEMPLATE_ID

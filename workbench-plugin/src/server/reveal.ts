@@ -114,7 +114,11 @@ export function createRevealService(options: RevealServiceOptions): RevealServic
       const entries = names
         .filter(one => !one.name.startsWith('.'))
         .map((one): BrowseEntry => ({ name: one.name, path: join(resolved.path, one.name), kind: one.isDirectory() ? 'dir' : 'file' }))
-        .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, 'zh-Hans-CN') : a.kind === 'dir' ? -1 : 1))
+        .sort((a, b) => (a.kind === b.kind
+          // 码元序,不随本机 ICU / 语言环境漂(2026-11-29:zh-Hans-CN 在这台 Mac 上把中文排在英文前,
+          // 与测试钉的顺序相反;不同机器结果还可能不一样 —— 索性不碰地区排序)。
+          ? (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+          : a.kind === 'dir' ? -1 : 1))
       return { ok: true, entries: entries.slice(0, BROWSE_LIMIT), truncated: entries.length > BROWSE_LIMIT }
     },
     async open(path) {

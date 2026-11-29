@@ -16,10 +16,12 @@ import { TIMELINE_COPY } from '../src/client/timelineModel.ts'
 import type { SessionView, TemplateStateView, WorkbenchState } from '../src/protocol.ts'
 import { PRODUCT_TEMPLATE } from '../src/templates.ts'
 import { templateStateView } from '../src/server/templateStore.ts'
-import { loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
+import { loadLegacyOpsLayoutTemplate, loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
 import { UNUSED_STANDARD_PROPS } from './helpers/standardProps.ts'
 
 const OPS = await loadStarterLayoutTemplate()
+/** 重建前那一份运营排布(冻结的夹具,id 也是 ops,没写 projects_cell)。 */
+const LEGACY_OPS = await loadLegacyOpsLayoutTemplate()
 
 configure({ asyncUtilTimeout: 5_000 })
 
@@ -170,6 +172,29 @@ describe('自媒体模板:协作区那一格收编成「项目时间带」', () 
     expect(document.querySelector('.ben-wb__butler')).toHaveAttribute('data-min', 'true')
     fireEvent.click(await screen.findByRole('button', { name: 'Claude 在等你,点开回答' }))
     await waitFor(() => expect(document.querySelector('.ben-wb__butler')).toHaveAttribute('data-min', 'false'))
+  })
+})
+
+describe('换不换只认模板里写的 projects_cell(不按 id、不按标题)', () => {
+  it('重建前那一份运营排布(id 也是 ops,没写 projects_cell):项目区那一格照旧,没有时间带', async () => {
+    const template = templateStateView(LEGACY_OPS, { butlerCwd: '/Users/example/运营', hasBackup: true })
+    await renderLandscape(opsState({
+      template,
+      layout: {
+        modules: LEGACY_OPS.portrait.map(m => ({ ...m })),
+        butler: { corner: 'br', min: true },
+        landscape: { modules: LEGACY_OPS.landscape.map(m => ({ ...m })) },
+      },
+    } as Partial<WorkbenchState>))
+    expect(document.querySelector('.ben-wb__tl')).toBeNull()
+    expect(document.querySelector('.ben-wb__projects')).not.toBeNull()
+  })
+
+  it('他把那一格改了名(标题盖在模板上):还是时间带', async () => {
+    const template = templateStateView(OPS, { butlerCwd: '/Users/example/运营', hasBackup: true })
+    await renderLandscape(opsState({ template: { ...template, module_titles: { ...template.module_titles, projects: '今天谁在干嘛' } } } as Partial<WorkbenchState>))
+    expect(regionTitles('.ben-wb__land-side')[0]).toBe('今天谁在干嘛')
+    expect(document.querySelector('[data-module-box=projects] .ben-wb__tl')).not.toBeNull()
   })
 })
 

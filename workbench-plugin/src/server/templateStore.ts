@@ -275,11 +275,12 @@ export function applyTemplateToLayout(layout: WorkbenchLayout, template: Workben
 }
 
 /**
- * 模板后来才加的格子(2026-10-12 起:`today` 今天的待办)。老布局是按旧模板写的,缺它就永远看不见 ——
+ * 模板后来才加的格子(2026-10-12 起:`today` 今天的待办;2026-11-28 起:`pipeline` 内容流水线)。
+ * 老布局是按旧模板写的,缺它就永远看不见 ——
  * 读路径上**只补这几格**:按模板给的那一份插在它前一格后面,别的格(他挪过、拖过、收起过的)一个字不动;
  * 已经有了(哪怕收起着)原样返回。模板里没有的 id(做产品模板)不补。
  */
-export const TEMPLATE_ADDED_MODULE_IDS = ['today'] as const
+export const TEMPLATE_ADDED_MODULE_IDS = ['today', 'pipeline'] as const
 
 export function addMissingTemplateModules(
   modules: readonly LayoutModule[], templateModules: readonly LayoutModule[],

@@ -79,7 +79,7 @@ import type {
 } from '../protocol.ts'
 import {
   isCapFamily, isJobKind, DEFAULT_ITEM_BUDGET,
-  AGENT_IDS, DISPATCH_HANDS, LANDSCAPE_RAIL_MAX_PCT, LANDSCAPE_RAIL_MIN_PCT, LANDSCAPE_REGIONS,
+  AGENT_IDS, DISPATCH_HANDS, LANDSCAPE_MODULE_REGIONS, LANDSCAPE_RAIL_MAX_PCT, LANDSCAPE_RAIL_MIN_PCT,
   LANDSCAPE_SIDE_MAX_PCT, LANDSCAPE_SIDE_MIN_PCT,
   LAYOUT_MODULE_IDS, LAYOUT_ORIENTATIONS, MIN_BUTLER_H_PX, MIN_BUTLER_W_PX, ROUTINE_NAMES,
   TASK_PRIORITIES, TASK_STATUSES, WAIT_REASONS, isAgentDispatchFamily, isComposerMode, DISPATCH_FAMILY_TITLES, PERSON_ASSIGNEES,
@@ -1888,7 +1888,8 @@ function isLayoutModule(value: unknown): value is LayoutModule {
     // 2026-09-20 横屏模块挪区:region / side_pct 是两个 additive 可选字段。缺席照旧
     // (= 全在底部一排,旧存档一格不挪);带了就必须形状对——认不出的 region 明确 400,
     // 不悄悄当成 deck:那是把"用户把它挪去哪了"这件事静静改掉,下次读出来还是错的。
-    && (m.region === undefined || (LANDSCAPE_REGIONS as readonly string[]).includes(m.region as string))
+    // 2026-11-28:多认一个只由模板声明的 'stage'(中间大区,LANDSCAPE_MODULE_REGIONS),只加不减。
+    && (m.region === undefined || (LANDSCAPE_MODULE_REGIONS as readonly string[]).includes(m.region as string))
     && (m.side_pct === undefined || (typeof m.side_pct === 'number' && Number.isFinite(m.side_pct)))
 }
 

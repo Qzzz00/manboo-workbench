@@ -42,7 +42,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { access, copyFile, lstat, mkdir, readFile, readdir, readlink, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
-import { USER_LAYER_CONTRACT } from '../protocol.ts'
+import { LANDSCAPE_MODULE_REGIONS, USER_LAYER_CONTRACT } from '../protocol.ts'
 import type { LayoutModule, UserLayerLayoutView, UserLayerPluginView, UserLayerStateView, UserLayerWidgetView, WidgetSlotId } from '../protocol.ts'
 import { PRODUCT_TEMPLATE, isSafeTemplateRel } from '../templates.ts'
 import type { TemplateApp, TemplateFolder, TemplateOnboarding, WorkbenchTemplate } from '../templates.ts'
@@ -485,7 +485,8 @@ export function contractText(dir: string): string {
     '- `contract` 现在只有 1;缺省不写就当 1。',
     '- `name` 缺省用文件名;`project_word` / `project_empty_line` 不写就是「做产品」模板的样子。',
     '- `project_source` 只认 `"git"`(项目 = 仓库)或 `"accounts"`(项目 = 账号文件夹),缺省 `"git"`。',
-    '- `portrait` / `landscape`:非空数组,每个模块要有 `id`(文字)、`order` / `row` / `basis_pct`(数字),可选 `col` / `width_pct` / `side_pct`(数字)、`region`(只认 `"side"` / `"deck"`)、`hidden`(true / false)。',
+    '- `portrait` / `landscape`:非空数组,每个模块要有 `id`(文字)、`order` / `row` / `basis_pct`(数字),可选 `col` / `width_pct` / `side_pct`(数字)、`region`(只认 `"side"` / `"deck"` / `"stage"`)、`hidden`(true / false)。',
+    '- `region: "stage"`(2026-11-28 起):横屏的中间大区交给这一格(比如自媒体的 `pipeline` 内容流水线),窗口槽改成按需切换 —— 中间大区上面一排「这一格 | 窗口槽」,点左栏应用会自己切到窗口槽。只认第一格写了 stage 的;窗口槽那一格别删,收起它左栏应用栏也跟着不见。',
     '- `apps`:每个应用要有 `kind`(只认 `"native"` / `"web"`)、`key`、`label`;`"web"` 还必须有 `url`;`app_name` / `bundle_id` / `bundle_note` 可选。',
     '- `folders`:每个文件夹 `rel` 是工作目录下的相对路径(不许 `/` 开头、不许 `..`),`purpose` 是给人看的一句话。`files` 是要种进工作目录的文件(如 `素材/收藏网址.md`)。',
     '- `module_titles`:模块 id → 这个模板里那一格叫什么,只写与默认不同的那几个。',
@@ -881,8 +882,9 @@ function parseLayoutModule(index: number, raw: unknown): { ok: true, module: Lay
   for (const key of ['col', 'width_pct', 'side_pct'] as const) {
     if (m[key] !== undefined && !numOf(m[key])) return { ok: false, problem: `${whereId}的 ${key} 应该是数字` }
   }
-  if (m.region !== undefined && m.region !== 'side' && m.region !== 'deck') {
-    return { ok: false, problem: `${whereId}的 region 只认 "side" 或 "deck"` }
+  // 2026-11-28(自媒体布局重建):多认一个 "stage"(中间大区,只由模板声明),契约第 1 版只加不减。
+  if (m.region !== undefined && !(LANDSCAPE_MODULE_REGIONS as readonly unknown[]).includes(m.region)) {
+    return { ok: false, problem: `${whereId}的 region 只认 "side"、"deck" 或 "stage"` }
   }
   if (m.hidden !== undefined && typeof m.hidden !== 'boolean') {
     return { ok: false, problem: `${whereId}的 hidden 应该是 true / false` }
@@ -895,7 +897,7 @@ function parseLayoutModule(index: number, raw: unknown): { ok: true, module: Lay
     ...(m.col === undefined ? {} : { col: m.col as number }),
     ...(m.width_pct === undefined ? {} : { width_pct: m.width_pct as number }),
     ...(m.side_pct === undefined ? {} : { side_pct: m.side_pct as number }),
-    ...(m.region === undefined ? {} : { region: m.region as 'side' | 'deck' }),
+    ...(m.region === undefined ? {} : { region: m.region as NonNullable<LayoutModule['region']> }),
     ...(m.hidden === undefined ? {} : { hidden: m.hidden as boolean }),
   }
   return { ok: true, module: out }

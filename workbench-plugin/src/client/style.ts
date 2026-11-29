@@ -15,6 +15,7 @@ import { TEMPLATE_STYLE } from './templateStyle.ts'
 import { LAYOUT_ASK_STYLE } from './layoutAskStyle.ts'
 import { MATERIALIZE_STYLE } from './materializeStyle.ts'
 import { TOPIC_DECK_STYLE } from './topicDeckStyle.ts'
+import { PIPELINE_STYLE } from './pipelineStyle.ts'
 // 动效配角(2026-09-23):独占 ben-fx 前缀,单独一个文件(fx/fxStyle.ts),免得跟并行的几张卡撞。
 import { FX_STYLE } from './fx/fxStyle.ts'
 import { APPROVAL_STYLE, COMPOSER_STYLE } from './composer/composerStyle.ts'
@@ -1517,6 +1518,7 @@ ${TEMPLATE_STYLE}
 ${LAYOUT_ASK_STYLE}
 ${MATERIALIZE_STYLE}
 ${TOPIC_DECK_STYLE}
+${PIPELINE_STYLE}
 ${FX_STYLE}
 ${COMPOSER_STYLE}
 ${APPROVAL_STYLE}

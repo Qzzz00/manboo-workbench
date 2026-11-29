@@ -408,7 +408,7 @@ function DockTabBadge({ badge, onMarkRead, actionLabel }: {
  */
 export function DockTabBar({
   dock, sessions, badges, baseUrl, fetchImpl, butlerActive, onSelectButler, dwellReadMs, onDevTool, showButlerTab = true,
-  modules, activeModuleId, onSelectModule, onRemoveModule, butlerWaiting, registry, running,
+  modules, activeModuleId, onSelectModule, onRemoveModule, butlerWaiting, registry, running, onSwitchApp,
 }: {
   dock: WorkbenchState['dock']
   sessions: readonly SessionView[]
@@ -468,6 +468,12 @@ export function DockTabBar({
   onSelectModule?: (id: string) => void
   /** 「移除」(移进回收站,可恢复)。**二次确认在标签自己身上**,见 CustomModuleTab.tsx。 */
   onRemoveModule?: (id: string) => void
+  /**
+   * 点应用标签由上层接手(2026-11-28 自媒体布局重建):中间大区此刻放的是别的格(内容流水线)时,
+   * 得先把中间大区切回窗口槽、报上矩形,再发 `/dock/switch` —— 顺序反了服务端会因「槽位未知」直接抛。
+   * **不传 = 照旧这里直接发**(做产品模板与所有老调用方一个字不变)。
+   */
+  onSwitchApp?: (key: string) => void
 }) {
   useDwellAutoRead({ dock, sessions, registry, baseUrl, fetchImpl, dwellMs: dwellReadMs ?? DWELL_READ_MS })
 
@@ -534,7 +540,10 @@ export function DockTabBar({
     return out
   })()
 
-  const switchTo = (key: string): void => { void postSilently(`${baseUrl}/dock/switch`, { app: key }, fetchImpl) }
+  const switchTo = (key: string): void => {
+    if (onSwitchApp !== undefined) { onSwitchApp(key); return }
+    void postSilently(`${baseUrl}/dock/switch`, { app: key }, fetchImpl)
+  }
   const release = (key: string): void => { void postSilently(`${baseUrl}/dock/release`, { app: key }, fetchImpl) }
   /** 事务官自己那一条(2026-09-26,卡 LG2):第一格的图标就是工作台自己的图标。 */
   const butlerSelf = registrySelf(registry)

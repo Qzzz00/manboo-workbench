@@ -195,20 +195,35 @@ function isMovable(id: string): boolean {
  *
  * **含被收起的模块**——收起只是不画,它在区域里的位置还在那儿(再展开时回原位),
  * 跟竖屏那一份 sortedModules / visibleModules 的分工一致:排布在这里,显隐在调用方。
+ *
+ * `stage`(2026-11-28 自媒体布局重建):模板把中间大区交给某一格时(`region: 'stage'`)单拎出来,
+ * 不进右侧栏也不进底部一排。**只认第一格**,再写了 stage 的按底部一排摆。做产品排布里没有这种格,
+ * `stage` 恒为空,`side` / `deck` 与加这一支之前逐字相同。
  */
 export function landscapeArrangement(
   layout: WorkbenchLayout,
-): { side: readonly LayoutModule[], deck: readonly LayoutModule[] } {
+): { stage: readonly LayoutModule[], side: readonly LayoutModule[], deck: readonly LayoutModule[] } {
   const sorted = [...branchModules(layout, 'landscape')].sort((left, right) => left.order - right.order)
   const projects = sorted.find(module => module.id === 'projects')
+  const stage: LayoutModule[] = []
   const side: LayoutModule[] = projects === undefined ? [] : [projects]
   const deck: LayoutModule[] = []
   for (const module of sorted) {
     if (!isMovable(module.id)) continue
-    if (module.region === 'side') side.push(module)
+    if (module.region === 'stage' && stage.length === 0) stage.push(module)
+    else if (module.region === 'side') side.push(module)
     else deck.push(module)
   }
-  return { side, deck }
+  return { stage, side, deck }
+}
+
+/**
+ * 中间大区此刻归哪一格(2026-11-28):`region: 'stage'` 的那一格且**没被收起**;没有就是 undefined
+ * —— 中间大区照旧是窗口槽(做产品模板永远走这一支)。
+ */
+export function landscapeStageModuleId(layout: WorkbenchLayout): string | undefined {
+  const owner = landscapeArrangement(layout).stage[0]
+  return owner === undefined || owner.hidden === true ? undefined : owner.id
 }
 
 /**
@@ -236,6 +251,9 @@ function withLandscapeArrangement(
       ?? deck[0]?.basis_pct ?? 24)
   const next: LayoutModule[] = []
   if (slot !== undefined) next.push({ ...slot })
+  // 中间大区那一格(2026-11-28)原样跟在窗口槽后面:挪别的格不该把它挪丢、也不改它的任何字段。
+  // 没有这种格(做产品)时这一行什么都不加,写回的数组与加它之前逐字相同。
+  for (const module of landscapeArrangement(layout).stage) next.push({ ...module })
   for (const module of side) {
     next.push(module.id === 'projects'
       // 项目区不记 region:它钉在右侧栏最上,不是"被挪到"那儿的。
@@ -660,6 +678,8 @@ export function swapModules(
   if (leftId === rightId) return layout
   if (isFixed(leftId) || isFixed(rightId)) return layout
   if (orientation === 'landscape' && (!isMovable(leftId) || !isMovable(rightId))) return layout
+  // 中间大区那一格(2026-11-28)同窗口槽一样钉住:换位会把 region 'stage' 换给别的格,等于从一句话里挪了中间大区。
+  if (orientation === 'landscape' && landscapeArrangement(layout).stage.some(module => module.id === leftId || module.id === rightId)) return layout
   const modules = branchModules(layout, orientation)
   const left = modules.find(module => module.id === leftId)
   const right = modules.find(module => module.id === rightId)
@@ -708,6 +728,8 @@ export function reorderWidget(
   if (orientation === 'landscape') {
     if (!isMovable(sourceId) || (drop.region !== 'side' && drop.region !== 'deck')) return layout
     const arrangement = landscapeArrangement(layout)
+    // 中间大区那一格(2026-11-28)拖不走:它不在 side / deck 里,硬塞进去会在写回时出现两份。
+    if (arrangement.stage.some(module => module.id === sourceId)) return layout
     const side = arrangement.side.filter(module => module.id !== sourceId)
     const deck = arrangement.deck.filter(module => module.id !== sourceId)
     const list = drop.region === 'side' ? side : deck

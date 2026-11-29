@@ -11,7 +11,7 @@ import { LANDSCAPE_MODULE_REGIONS, LANDSCAPE_REGIONS, LAYOUT_MODULE_IDS } from '
 import { DEFAULT_MODULE_TITLES, PRODUCT_TEMPLATE } from '../src/templates.ts'
 import {
   DEFAULT_LANDSCAPE_MODULES, canMoveLandscape, landscapeArrangement, landscapeStageModuleId,
-  moveLandscapeModule, toggleHidden,
+  moveLandscapeModule, reorderWidget, swapModules, toggleHidden,
 } from '../src/client/layout.ts'
 import { addMissingTemplateModules, TEMPLATE_ADDED_MODULE_IDS } from '../src/server/templateStore.ts'
 import { contractText, parseLayoutTemplate } from '../src/server/userLayer.ts'
@@ -70,6 +70,18 @@ describe('client/layout.ts:stage 那一格', () => {
     expect(canMoveLandscape(layout, 'pipeline', -1)).toBe(false)
     expect(canMoveLandscape(layout, 'pipeline', 1)).toBe(false)
     expect(moveLandscapeModule(layout, 'pipeline', -1)).toBe(layout)
+  })
+
+  it('一句话「换位置」碰到 stage 那一格:原样返回(换位会把中间大区换给别的格)', () => {
+    const layout = landscapeLayout(OPS_LIKE)
+    expect(swapModules(layout, 'pipeline', 'notes', 'landscape')).toBe(layout)
+    expect(swapModules(layout, 'review', 'pipeline', 'landscape')).toBe(layout)
+  })
+
+  it('拖 stage 那一格的头去底部 / 右栏:不动(它不在那两排里,硬塞进去写回时会出现两份)', () => {
+    const layout = landscapeLayout(OPS_LIKE)
+    expect(reorderWidget(layout, 'landscape', 'pipeline', { id: null, region: 'deck' })).toBe(layout)
+    expect(reorderWidget(layout, 'landscape', 'pipeline', { id: 'review', region: 'side' })).toBe(layout)
   })
 
   it('挪别的格(底部 → 右侧栏)时,stage 那一格原样留着,一个字段都不丢', () => {

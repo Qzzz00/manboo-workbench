@@ -59,7 +59,7 @@ import { CONFIRMS, ConfirmDialog } from './ui/index.tsx'
 import {
   branchModules, butlerPosOf, DEFAULT_LAYOUT, LANDSCAPE_BAND_IDS, LANDSCAPE_MOVABLE_IDS,
   LANDSCAPE_DECK_IDS, LANDSCAPE_RAIL_FALLBACK_PCT, landscapeArrangement, landscapeDeckPct,
-  landscapeDeckWidth, landscapeRailPct, landscapeSidePct, landscapeSideTotal,
+  landscapeDeckWidth, landscapeRailPct, landscapeSidePct, landscapeSideTotal, landscapeStageModuleId,
   MODULE_IDS, resetLayout, resizeLandscapeDeck, resizeLandscapeDeckPair,
   resizeLandscapeSidePair, resizeModule, resizeRowPair, setLandscapeRailPct, toggleHidden,
   withButlerPos, type ModuleId,
@@ -94,6 +94,8 @@ import { emptyStateFor, type EmptyModule, type EmptyView } from './emptyState.ts
 import { DEFAULT_MODULE_TITLES } from '../templates.ts'
 import { TodoModule as BuiltinTodoModule } from './TodoModule.tsx'
 import { TodayModule } from './TodayModule.tsx'
+import { PipelineModule } from './PipelineModule.tsx'
+import { STAGE_SWITCH_LABEL } from './pipelineModel.ts'
 import { MeNameProvider } from './meName.tsx'
 // 事务官要问的话、要批的事(2026-09-25,卡 M):DSH 原始界面上那颗「‹ 回工作台」、「事务官」标签上的气泡、系统通知点回来。
 import { RETURN_PILL_STYLE } from './askStyle.ts'
@@ -457,6 +459,14 @@ function WorkbenchOverlayInner({
    */
   const orientation = useOrientation()
   const landscape = orientation === 'landscape'
+  /**
+   * 中间大区此刻放哪一样(2026-11-28 自媒体布局重建):模板把中间大区交给某一格(`region: 'stage'`,
+   * 自媒体的内容流水线)时,上面一排「这一格 | 窗口槽」切换。纯运行态,不进 layout(刷新回到那一格)。
+   * 做产品模板没有这种格,这一档恒为 'module' 且没有任何地方读它。
+   */
+  const [stageView, setStageView] = useState<'module' | 'slot'>('module')
+  /** 中间大区放着别的格时点了左栏应用:先切回窗口槽、报矩形,再切这一个(见下面那个 effect)。 */
+  const pendingAppRef = useRef<string | undefined>(undefined)
 
   const feed = useWorkbenchState({
     ...(serviceBaseUrl === undefined ? {} : { baseUrl: serviceBaseUrl }),
@@ -930,7 +940,14 @@ function WorkbenchOverlayInner({
   // 下面 /unsnap 与 {rect:null} 那两个 effect 都按 slotHidden 走,切回完整时上报 effect 会
   // 用新量出的矩形自动覆盖(同模块从收起恢复可见那条路)。
   const slotModuleHidden = activeModules.find(module => module.id === 'slot')?.hidden === true
-  const slotHidden = slotModuleHidden || pureMode
+  /**
+   * 中间大区归模板声明的那一格(2026-11-28)且此刻正显示它:窗口槽**让位**,对贴合来说同「收起」——
+   * 撤窗、清矩形,不然贴着的原生窗会盖在流水线上。切回窗口槽时由下面那个 effect 主动重报矩形。
+   * 做产品模板 `stageModuleId` 恒为 undefined,这一项恒为 false,slotHidden 与加它之前逐字相同。
+   */
+  const stageModuleId = landscape ? landscapeStageModuleId(layout) : undefined
+  const stageCoversSlot = stageModuleId !== undefined && stageView === 'module'
+  const slotHidden = slotModuleHidden || pureMode || stageCoversSlot
   // 真机验收实测兜底触发:标签栏(dock.stack 变长)、场景条(scenes 变长)冒出来会把槶体
   // 往下挤,但那不是 window resize——ResizeObserver 本该已经抓住这类变化了,这两个数字
   // 是 jsdom 没有 ResizeObserver 时仍然可测的一条后备路径,不是绕开 ResizeObserver 的主路。
@@ -1493,6 +1510,25 @@ function WorkbenchOverlayInner({
     void postSilently(`${feed.baseUrl}/slot/rect`, { rect: null, source: 'app' }, serviceFetch ?? fetch)
   }, [shellMode, slotHidden, feed.baseUrl, serviceFetch])
 
+  // 中间大区从别的格切回窗口槽(2026-11-28 自媒体布局重建):槽体这一拍刚挂上,主动报一次矩形;
+  // 排着的应用(点左栏应用触发的)紧接着切过去。**顺序不能反** —— 矩形没到服务端,/dock/switch 会因
+  // 「槽位未知」直接抛(上面 I3 那段死锁的来历)。平常那个上报 effect 吃的是布局的几何签名,
+  // 中间大区换人不改 layout,它不一定重跑,所以这里自己报。做产品模板 stageModuleId 恒为 undefined,这里一次都不跑。
+  useEffect(() => {
+    if (stageModuleId === undefined || stageView !== 'slot') return
+    const pending = pendingAppRef.current
+    pendingAppRef.current = undefined
+    const el = slotBodyRef.current
+    const fetchImpl = serviceFetch ?? fetch
+    void (async () => {
+      if (shellMode && el !== null) {
+        const r = el.getBoundingClientRect()
+        await postSilently(`${feed.baseUrl}/slot/rect`, { rect: { x: r.x, y: r.y, w: r.width, h: r.height }, reason: 'resize', source: 'app' }, fetchImpl)
+      }
+      if (pending !== undefined) await postSilently(`${feed.baseUrl}/dock/switch`, { app: pending }, fetchImpl)
+    })()
+  }, [stageModuleId, stageView, shellMode, feed.baseUrl, serviceFetch])
+
 
   // 项目区(v5,spec D8)：portfolio.ts 只做投影,数据来自本地服务的 GET /state
   // projects 字段,不再从 DSH Workspace 列表反推项目归属。
@@ -2045,7 +2081,8 @@ function WorkbenchOverlayInner({
       <ModuleHeader
         title={title}
         headingId={headingId}
-        draggable={!landscape || LANDSCAPE_MOVABLE_IDS.includes(id)}
+        // 中间大区那一格(2026-11-28)拖不走,同窗口槽;做产品模板 stageModuleId 恒为 undefined,这一项恒真。
+        draggable={(!landscape || LANDSCAPE_MOVABLE_IDS.includes(id)) && id !== stageModuleId}
         onToggleHidden={() => applyLayout(toggleHidden(layout, module.id, orientation))}
         outside={outside}
         {...(slotModes === undefined ? {} : { extra: slotModes })}
@@ -2268,6 +2305,25 @@ function WorkbenchOverlayInner({
       )
     }
 
+    // 2026-11-28 内容流水线(自媒体模板;横屏占中间大区)。读看板那一份,写只走 /task/create;点卡开指挥台。
+    if (id === 'pipeline') {
+      return (
+        <PipelineModule
+          key={module.id}
+          box={boxProps}
+          header={header}
+          headingId={headingId}
+          baseUrl={feed.baseUrl}
+          fetchImpl={serviceFetch ?? fetch}
+          tasks={feed.state.tasks?.tasks ?? []}
+          projects={feed.state.projects?.projects ?? []}
+          lanes={feed.state.template?.board_lanes ?? []}
+          collectReady={feed.state.xhs_collect !== undefined}
+          now={feed.state.now}
+        />
+      )
+    }
+
     if (id === 'publish') {
       return layerCell('publish', {
         box: boxProps,
@@ -2327,6 +2383,19 @@ function WorkbenchOverlayInner({
   }
 
   /**
+   * 中间大区放着别的格(内容流水线)时点了左栏应用(2026-11-28):先把中间大区切回窗口槽,
+   * 应用排进 pendingAppRef,由那个 effect 报完矩形再切;已经在窗口槽就直接切。
+   */
+  const handleStageSwitchApp = (key: string): void => {
+    if (stageView === 'slot') {
+      void postSilently(`${feed.baseUrl}/dock/switch`, { app: key }, serviceFetch ?? fetch)
+      return
+    }
+    pendingAppRef.current = key
+    setStageView('slot')
+  }
+
+  /**
    * 横屏那一版的模块区(2026-09-18)。结构参考 Codex 早先那份原型与 Ben 的截图,
    * **只取布局,不接它的示例数据、不搬它的视觉**(黑白微光风格一字未动)。
    *
@@ -2365,7 +2434,9 @@ function WorkbenchOverlayInner({
     // 底部一排空了(四格全被收起,或者 2026-09-20 起全被挪进右侧栏)上半条独占整块区域,
     // 不留一条空白。
     const bandPct = deckModules.length === 0 ? 100 : 100 - deckPct
-    const stageWidth = slotModule?.width_pct ?? 64
+    // 中间大区那一格(2026-11-28,模板声明的 region:'stage');做产品模板恒为 undefined,下面每一处都走原路。
+    const stageModule = stageModuleId === undefined ? undefined : visible(stageModuleId as ModuleId)
+    const stageWidth = slotModule?.width_pct ?? stageModule?.width_pct ?? 64
     const sideWidth = projectsModule?.width_pct ?? 36
     const fill = { multi: false, fill: true } as const
     // 上半条与底部一排之间那根 11px 的横把手**从上半条里扣**,不是加在两者之外:
@@ -2408,6 +2479,7 @@ function WorkbenchOverlayInner({
                 butlerWaiting={{ ...butlerWaiting, onOpen: () => setFocusAsk({ key: firstAskKey, at: Date.now() }) }}
                 {...(feed.state.running === undefined ? {} : { running: feed.state.running })}
                 showButlerTab={false}
+                {...(stageModule === undefined ? {} : { onSwitchApp: handleStageSwitchApp })}
               />
               {/* 清单为空也画这颗按钮(2026-09-20 起):0921 把「存成新布局」与那句提示
                   去掉之后,菜单里剩一句「还没有窗口布局」—— 窄栏这一档不跟着清空退场,
@@ -2457,13 +2529,38 @@ function WorkbenchOverlayInner({
             />
           )}
           {/* ② 中间大区:窗位槽,占最大的那一块。 */}
-          {slotModule !== undefined && (
+          {stageModule === undefined && slotModule !== undefined && (
             <div
               className="ben-wb__land-stage"
               data-land-region="stage"
               style={{ flex: `1 1 ${stageWidth}%`, minWidth: 0 }}
             >
               {renderModule(slotModule, [slotModule], fill)}
+            </div>
+          )}
+          {/* ②′ 中间大区归模板声明的那一格(2026-11-28 自媒体布局重建,维护者拍板「窗口槽按需出现」):
+              上面一排「这一格 | 窗口槽」;放着那一格时窗口槽让位(slotHidden 那一支撤窗、清矩形),
+              点左栏应用由 handleStageSwitchApp 先切回窗口槽再切窗。做产品模板没有这种格,这一支一次都不画。 */}
+          {stageModule !== undefined && (
+            <div
+              className="ben-wb__land-stage"
+              data-land-region="stage"
+              data-stage-owner={stageModule.id}
+              style={{ flex: `1 1 ${stageWidth}%`, minWidth: 0 }}
+            >
+              {slotModule !== undefined && (
+                <div className="ben-wb__stage-switch" role="tablist" aria-label={STAGE_SWITCH_LABEL}>
+                  <button type="button" role="tab" aria-selected={stageView === 'module'} onClick={() => setStageView('module')}>
+                    {titleOf(stageModule.id)}
+                  </button>
+                  <button type="button" role="tab" aria-selected={stageView === 'slot'} onClick={() => setStageView('slot')}>
+                    {titleOf('slot')}
+                  </button>
+                </div>
+              )}
+              {stageView === 'slot' && slotModule !== undefined
+                ? renderModule(slotModule, [slotModule], fill)
+                : renderModule(stageModule, [stageModule], fill)}
             </div>
           )}
           {/* 中区与右栏之间那根竖拖拽条:复用竖屏顶部分栏那一套(resizeRowPair 改 width_pct),

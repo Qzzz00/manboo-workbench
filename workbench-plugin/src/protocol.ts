@@ -3020,11 +3020,16 @@ export interface LayoutModule {
    * - `'deck'`:底部那一排(横排,左→右);
    * - `'side'`:右侧栏(竖排,项目区之下,上→下)。
    *
+   * - `'stage'`:中间大区(2026-11-28 自媒体布局重建)。**只由模板声明**,一格模块占住中间大区,
+   *   窗口槽改成按需切换(中间大区上面一排「<这一格> | 窗口槽」);挪区动作(箭头、电话、一句话改布局)
+   *   不往这里挪,也挪不走它。不止一格写了它时只认第一格,其余按 `'deck'` 摆(一格都不凭空消失)。
+   *
    * **additive 可选,缺席 = `'deck'`** —— 2026-09-18 那一版横屏存档里四个模块全在底部一排,
    * 不带这个键;读进来仍然全在底部,一格不挪(旧存档不迁移、不报错)。
    * 窗位槽(中间大区)与项目区(右侧栏最上那一格)位置固定,不带这个键也不读它。
+   * 做产品模板的排布里没有任何一格带 `'stage'` —— 它的渲染与改这一格之前逐字相同。
    */
-  region?: 'deck' | 'side'
+  region?: 'deck' | 'side' | 'stage'
   /**
    * 横屏右侧栏里这一格占整条侧栏高度的比例(2026-09-20)。**只在 region='side' 时有意义**
    * (以及项目区——它恒在侧栏最上)。走的是 flex-grow:几个数之比就是高度之比,
@@ -3036,9 +3041,18 @@ export interface LayoutModule {
   side_pct?: number
 }
 
-/** 横屏下可以放模块的两个区域(2026-09-20)。客户端与服务端共用同一份字面量(同 F1)。 */
+/**
+ * 横屏下**可以挪进去**的两个区域(2026-09-20)。客户端与服务端共用同一份字面量(同 F1)。
+ * 挪区动作(`LayoutAct.region`、电话里的 `wb_layout`)只认这两个。
+ */
 export const LANDSCAPE_REGIONS = ['deck', 'side'] as const
 export type LandscapeRegion = typeof LANDSCAPE_REGIONS[number]
+
+/**
+ * 横屏存档里 `LayoutModule.region` 认得的全部值(2026-11-28):上面两个 + 只由模板声明的 `'stage'`
+ * (中间大区)。服务端 `POST /layout` 与用户层布局 parser 按它校验;**只加不减**,旧存档照认。
+ */
+export const LANDSCAPE_MODULE_REGIONS = ['deck', 'side', 'stage'] as const
 
 /**
  * 横屏右侧栏里单格高度占比的上下限(2026-09-20)。理由同底部单格那条 10%:
@@ -3220,6 +3234,9 @@ export const LAYOUT_MODULE_IDS = [
   // 2026-10-12:今天的待办(看板事项的今天视图,src/todayTodos.ts)。只进自媒体模板;老布局缺它时
   // 读路径按模板补这一格(server/templateStore.ts addMissingTemplateModules),做产品模板一格不动。
   'today',
+  // 2026-11-28(自媒体布局重建):内容流水线 —— 选题按「构思 / 制作 / 发布 / 复盘」四态分列,点卡开指挥台。
+  // 只进自媒体模板(横屏占中间大区,见 LayoutModule.region 的 'stage');同 today,老布局缺它时读路径按模板补。
+  'pipeline',
 ] as const
 
 /**

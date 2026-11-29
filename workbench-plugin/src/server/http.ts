@@ -10623,6 +10623,20 @@ export async function startWorkbenchServer(
           // 开不成时 startButlerOnItem 会在卡上记「会话未开」;回给指挥台的是整句话。
           const opened = await startButlerOnItem(itemId, text)
           failed = opened.ok ? undefined : '事务官的会话没开成,话说不进去'
+          if (opened.ok) {
+            /*
+             * startButlerOnItem 只试一步 move('doing')。手工建的选题多半在「待排」(/task/create 不传 status
+             * 落 backlog,10-23 起),表上 backlog → doing 不直达,那一步静默没挪成(2026-11-29 Kimi 本机复跑)。
+             * 照表一格一格走(同回执那一处的 statusPathTo 做法);她亲手点「推进」就是开工,
+             * 待排的卡因此进待办、再进行中,正合「点开工 / 派给 X 才进待办」的规矩。
+             */
+            const status = (await tasks.list()).tasks.find(one => one.id === itemId)?.status
+            const path = status === undefined ? [] : statusPathTo(status, 'doing') ?? []
+            for (const step of path) {
+              if (!(await tasks.move(itemId, step)).ok) break
+            }
+            if (path.length > 0) broadcast({ kind: 'snapshot', state: await composeState() })
+          }
         }
       }
       else failed = await sayToButler(text)

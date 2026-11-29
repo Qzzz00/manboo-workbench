@@ -306,6 +306,8 @@ describe('/topic/run:「让事务官推进这一步」', () => {
    */
   it('★ 手工建的选题还没有会话:当场开一条,推进的话就是第一条消息;卡上挂上会话,照常留痕', async () => {
     const { url, id, butler, tasks, topicDir } = await serve({ withSession: false })
+    // 不传 status 建的卡落「待排」(/task/create 缺省 backlog,10-23 起);表上 backlog → doing 不直达。
+    expect((await tasks.list()).tasks.find(one => one.id === id)?.status).toBe('backlog')
     const res = await post(url, '/topic/run', { id, name: TOPIC })
     expect(res.body.sent).toBe(true)
     expect(res.body).not.toHaveProperty('note')
@@ -317,7 +319,8 @@ describe('/topic/run:「让事务官推进这一步」', () => {
     const card = (await tasks.list()).tasks.find(one => one.id === id)
     expect(card?.conversation).toMatchObject({ agent: 'dsh', session_id: 'sess-1' })
     expect(card?.links).toContainEqual(expect.objectContaining({ agent: 'dsh', session_id: 'sess-1' }))
-    // startButlerOnItem 那套:交给事务官 = 在办(流水线按段落列,不看这个状态,卡面不变 —— 见 client-pipeline-module)。
+    // 交给事务官 = 在办:待排的卡照表一格一格走到进行中(她亲手点「推进」就是开工)。
+    // 流水线按段落列、卡上不写状态,卡面不变 —— 见 client-pipeline-module。
     expect(card?.status).toBe('doing')
     const lines = readFileSync(join(topicDir, REVIEW_LOG_NAME), 'utf8').trim().split('\n')
     expect(JSON.parse(lines[lines.length - 1] as string).action).toBe('run')

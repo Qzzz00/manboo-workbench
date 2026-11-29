@@ -107,22 +107,34 @@ describe('模板定义', () => {
    * 2026-11-28 自媒体布局重建(维护者拍板):按她的生产流程重排 —— 中间大区是「内容流水线」,
    * 窗口槽改成按需切换;协作区、今天的待办、消耗数据、余额默认收起;选题池那一格由流水线接替。
    * 重建前那一份(选题池在右栏、复盘在底排)冻结在 tests/fixtures,只给测机制的用例当夹具。
+   *
+   * 2026-11-29 第二回合(维护者用完第一版提的):再减到 内容流水线 / 数据复盘 / 素材管理 三格露着,
+   * 协作区、消耗数据、余额收起;发布计划、今天的待办、随手记从排布里撤掉(组件本体不删)。
    */
-  it('运营横屏:中间大区是内容流水线,右侧栏是 数据复盘 / 发布计划,底部是 随手记 / 素材管理', () => {
+  it('运营横屏:中间大区是内容流水线,右侧栏只有数据复盘,底部只有素材管理', () => {
     const shown = OPS_TEMPLATE.landscape.filter(m => m.hidden !== true)
     expect(shown.filter(m => m.region === 'stage').map(m => m.id)).toEqual(['pipeline'])
     const side = shown.filter(m => m.id === 'projects' || m.region === 'side').map(m => m.id)
     const deck = shown.filter(m => m.region === 'deck').map(m => m.id)
-    expect(side).toEqual(['review', 'publish'])
-    expect(deck).toEqual(['notes', 'files'])
+    expect(side).toEqual(['review'])
+    expect(deck).toEqual(['files'])
     // 窗口槽没删、没收起:中间大区随时切回它,左栏应用栏跟着它在。
     expect(shown.some(m => m.id === 'slot')).toBe(true)
   })
 
-  it('运营横屏把协作区、今天的待办、消耗数据与余额收起(而不是删掉)——用户还能自己展开回来', () => {
-    for (const id of ['projects', 'today', 'usage', 'quota']) {
+  it('运营横屏把协作区、消耗数据与余额收起(而不是删掉)——用户还能自己展开回来', () => {
+    for (const id of ['projects', 'usage', 'quota']) {
       expect(OPS_TEMPLATE.landscape.find(m => m.id === id)?.hidden, id).toBe(true)
     }
+  })
+
+  it('发布计划、今天的待办、随手记不在运营排布里(横竖都没有,不是收起);组件本体还在,做产品照用', () => {
+    for (const id of ['publish', 'today', 'notes']) {
+      expect(OPS_TEMPLATE.landscape.some(m => m.id === id), `横屏 ${id}`).toBe(false)
+      expect(OPS_TEMPLATE.portrait.some(m => m.id === id), `竖屏 ${id}`).toBe(false)
+      expect(LAYOUT_MODULE_IDS as readonly string[]).toContain(id)
+    }
+    expect(PRODUCT_TEMPLATE.portrait.some(m => m.id === 'notes')).toBe(true)
   })
 
   it('选题池那一格不在运营排布里了(流水线接替它;不是选题的事项归协作区)', () => {
@@ -134,15 +146,14 @@ describe('模板定义', () => {
     expect(OPS_TEMPLATE.portrait).not.toEqual(PRODUCT_TEMPLATE.portrait)
   })
 
-  it('运营竖屏从上到下:内容流水线 → 数据复盘 / 发布计划 → 随手记 / 素材管理', () => {
+  it('运营竖屏从上到下:内容流水线 → 数据复盘 → 素材管理(一行一格)', () => {
     const shown = OPS_TEMPLATE.portrait.filter(m => m.hidden !== true)
-    expect(shown.map(m => m.id)).toEqual(['pipeline', 'review', 'publish', 'notes', 'files'])
-    expect(shown.filter(m => m.row === 1).map(m => m.id)).toEqual(['review', 'publish'])
-    expect(shown.filter(m => m.row === 2).map(m => m.id)).toEqual(['notes', 'files'])
+    expect(shown.map(m => m.id)).toEqual(['pipeline', 'review', 'files'])
+    expect(shown.map(m => m.row)).toEqual([0, 1, 2])
   })
 
-  it('运营竖屏里窗口槽、协作区、今天的待办、消耗数据与余额都是收起(不是删掉)', () => {
-    for (const id of ['slot', 'projects', 'today', 'usage', 'quota']) {
+  it('运营竖屏里窗口槽、协作区、消耗数据与余额都是收起(不是删掉)', () => {
+    for (const id of ['slot', 'projects', 'usage', 'quota']) {
       expect(OPS_TEMPLATE.portrait.find(m => m.id === id)?.hidden, id).toBe(true)
     }
   })

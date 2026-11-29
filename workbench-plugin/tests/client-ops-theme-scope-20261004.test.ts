@@ -8,6 +8,9 @@
  * ① 这一层里**没有一条**选择器能在产品研发布局上匹配 —— 逐条核对,漏一条就红;
  * ② 它确实没进总样式表(本体不内置了,总样式表里更不会有);
  * ③ 维护者 10-04 点名**不要**的那两样不在里面(青色 `working` 球、写死 `#fff` 的 neutral/completed);
+ * 2026-11-29 第二回合:自媒体外观完全照做产品,这一层**一条规则都不带了**(见 client-ops-skin-product-20261129);
+ * 作用域那一条留着守以后加进来的规则;琥珀 / 红那两档随整层一起撤了,球的颜色就是做产品那一份。
+ *
  * ④ 随手记在产品研发布局下**不是紫的** —— `air/notes.js` 正文里一个紫值都没有,
  *    紫只在 ops 那一层(样式表文本断言;理由同 `client-air-accent`:jsdom 不算层叠、不解 color-mix)。
  */
@@ -60,9 +63,8 @@ function selectorsOf(css: string): string[] {
 }
 
 describe('这一层只能落在自媒体布局上', () => {
-  it('每一条选择器都从作用域起头', () => {
+  it('每一条选择器都从作用域起头(眼下一条都没有;以后加进来的也得这样)', () => {
     const selectors = selectorsOf(OPS_THEME_STYLE)
-    expect(selectors.length).toBeGreaterThan(40)
     expect(selectors.filter(one => !one.startsWith(OPS_THEME_SCOPE))).toEqual([])
   })
 
@@ -99,9 +101,9 @@ describe('维护者 10-04 点名不要的那两样', () => {
     expect(OPS_BODY).not.toContain('data-notice="completed"')
   })
 
-  it('琥珀 / 红那两档照他 10-04 那一版调低了,仍然在', () => {
-    expect(OPS_BODY).toContain('data-notice="confirmation"')
-    expect(OPS_BODY).toContain('data-notice="failed"')
+  it('琥珀 / 红那两档 2026-11-29 起不再另调(外观照做产品:球的颜色就是做产品那一份)', () => {
+    expect(OPS_BODY).not.toContain('data-notice="confirmation"')
+    expect(OPS_BODY).not.toContain('data-notice="failed"')
   })
 })
 

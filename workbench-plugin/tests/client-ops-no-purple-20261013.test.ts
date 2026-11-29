@@ -18,6 +18,9 @@
  *    产品研发布局用的就是那几个,复用它才叫"同一套黑白灰";
  * ⑥ 整个 `src/client` 的源码(去掉注释)里只剩一处紫:Kimi 那一家的家族色,理由见 `FAMILY_PURPLE`。
  *
+ * 2026-11-29 第二回合:自媒体外观完全照做产品,那一层皮肤**一条规则都不带了** ——
+ * ④ 那三条(自己的名字、读点缀色令牌、读材质层变量)随之换成一条「正文是空的」;①②③⑤ 照旧(空的自然成立)。
+ *
  * 为什么是读源码而不是渲染后数颜色:这几层 CSS 都是整段模板字符串塞进 `<style>` 的,
  * jsdom 不算层叠、也不解 `color-mix` / `var()`,渲染后读出来的还是原样那串字符
  * (理由同 `client-air-accent.test.ts`)。
@@ -40,8 +43,6 @@ const OPS_THEME_STYLE = readFileSync(join(STARTER_LAYOUTS_DIR, 'ops.css'), 'utf8
  * 当年引 OPS_THEME_STYLE 常量时天然不含它,现在先剥掉再断言(同下面整仓扫描的口径)。
  */
 const OPS_BODY = withoutComments(OPS_THEME_STYLE)
-/** 这一层自己那几个名字的前缀(当年引 opsThemeStyle.ts 的常量,文件删了,值不变)。 */
-const OPS_THEME_NAME_PREFIX = 'wb-ops-'
 
 /**
  * 维护者 10-04 点名留下的那两档语义色(事务官球「等你确认」= 琥珀、「失败」= 红),
@@ -148,12 +149,8 @@ describe('自媒体布局那一层皮肤', () => {
     expect(PURPLE_WORDS.filter(word => lower.includes(word))).toEqual([])
   })
 
-  it('那一层自己那几个名字都从本体令牌来,不是写死的颜色', () => {
-    const own = [...OPS_BODY.matchAll(/--wb-ops-[a-z-]+\s*:([^;}]+)/g)].map(one => one[1]?.trim() ?? '')
-    expect(own.length).toBeGreaterThanOrEqual(3)
-    for (const value of own) expect(value, value).toMatch(/var\(--|color-mix\(/)
-    // 顺带钉住"这一层自己的名字都带同一个前缀"(作用域那一份断言引的就是它)。
-    expect(OPS_BODY).toContain(OPS_THEME_NAME_PREFIX)
+  it('2026-11-29 起这一层一条规则都不带(外观完全照做产品,见 client-ops-skin-product-20261129)', () => {
+    expect(OPS_BODY.trim()).toBe('')
   })
 
   it('不再重定义本体那套调色令牌 —— 产品研发布局用的就是它们', () => {
@@ -161,15 +158,6 @@ describe('自媒体布局那一层皮肤', () => {
     expect(redefined).toEqual([])
   })
 
-  it('强调态读的是本体那个点缀色令牌(neutralStyle 里被重定义成主文字色)', () => {
-    expect(OPS_BODY).toContain('var(--dsw-alias-state-business-primary)')
-    expect(OPS_BODY).toContain('var(--dsw-alias-state-business-tertiary)')
-  })
-
-  it('面板底色读的是产品研发布局那套材质层变量', () => {
-    expect(OPS_BODY).toContain('var(--wb-surface-card)')
-    expect(OPS_BODY).toContain('var(--wb-surface-line)')
-  })
 })
 
 describe('整个客户端源码(去掉注释)', () => {

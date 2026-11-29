@@ -12,8 +12,8 @@
  * realpath 之后就露出真身;`/root-evil` 这种与 `/root` 同前缀的目录按路径**段**比,不按字符比。
  * 扫描根本身也 realpath 一次(macOS 上 /tmp → /private/tmp 这类别名),两边同一把尺。
  */
-import { realpath } from 'node:fs/promises'
-import { isAbsolute, sep } from 'node:path'
+import { readdir, realpath } from 'node:fs/promises'
+import { isAbsolute, join, sep } from 'node:path'
 
 export type RevealResult = { ok: true, path: string } | { ok: false, reason: string }
 
@@ -47,6 +47,25 @@ export async function resolveInsideRoots(path: string, roots: readonly string[])
 export interface RevealService {
   /** 定位到 Finder。越界的路径一条命令都不跑。 */
   reveal: (path: string) => Promise<{ ok: true } | { ok: false, reason: string }>
+  /**
+   * 2026-11-29 自媒体布局第三回合「素材管理格内打开」:点素材入口不再弹 Finder(它会占窗口槽、跟槽里的应用打架),
+   * 文件夹内容直接在那一格里列出来;双击打开、能复制(把文件放进剪贴板,到槽里的应用粘贴)。
+   * 能碰的范围与 reveal 同一份:扫描根之内,或界面上列出来的素材文件夹**之内**。可缺席(老夹具只给 reveal)。
+   */
+  list?: (path: string) => Promise<{ ok: true, entries: BrowseEntry[], truncated: boolean } | { ok: false, reason: string }>
+  open?: (path: string) => Promise<{ ok: true } | { ok: false, reason: string }>
+  copy?: (path: string) => Promise<{ ok: true } | { ok: false, reason: string }>
+}
+
+/** 素材格里列出来的一项(2026-11-29 第三回合「素材管理格内打开」)。 */
+export interface BrowseEntry { name: string, path: string, kind: 'file' | 'dir' }
+
+/** 一个文件夹最多列这么多项(素材文件夹不该比这多;多了说一声只列了前面这些)。 */
+export const BROWSE_LIMIT = 300
+
+/** AppleScript 字符串里的反斜杠与双引号转义(路径原样进 POSIX file "…")。 */
+export function appleScriptQuoted(text: string): string {
+  return `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 
 export interface RevealServiceOptions {
@@ -86,5 +105,37 @@ export function createRevealService(options: RevealServiceOptions): RevealServic
       const ran = await options.runCommand(['open', '-R', resolved.path])
       return ran.ok ? { ok: true } : { ok: false, reason: 'Finder 没有响应' }
     },
+    async list(path) {
+      const resolved = await resolveBrowsable(path)
+      if (!resolved.ok) return resolved
+      let names: { name: string, isDirectory: () => boolean }[]
+      try { names = await readdir(resolved.path, { withFileTypes: true }) }
+      catch { return { ok: false, reason: '读不了这个文件夹' } }
+      const entries = names
+        .filter(one => !one.name.startsWith('.'))
+        .map((one): BrowseEntry => ({ name: one.name, path: join(resolved.path, one.name), kind: one.isDirectory() ? 'dir' : 'file' }))
+        .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name, 'zh-Hans-CN') : a.kind === 'dir' ? -1 : 1))
+      return { ok: true, entries: entries.slice(0, BROWSE_LIMIT), truncated: entries.length > BROWSE_LIMIT }
+    },
+    async open(path) {
+      const resolved = await resolveBrowsable(path)
+      if (!resolved.ok) return resolved
+      const ran = await options.runCommand(['open', resolved.path])
+      return ran.ok ? { ok: true } : { ok: false, reason: '没打开(系统没有响应)' }
+    },
+    async copy(path) {
+      const resolved = await resolveBrowsable(path)
+      if (!resolved.ok) return resolved
+      const ran = await options.runCommand(['osascript', '-e', `set the clipboard to (POSIX file ${appleScriptQuoted(resolved.path)})`])
+      return ran.ok ? { ok: true } : { ok: false, reason: '没复制上(系统没有响应)' }
+    },
+  }
+
+  /** 扫描根之内,或界面上列出来的那几条(素材文件夹 / 收藏网址)之内。 */
+  async function resolveBrowsable(path: string): Promise<RevealResult> {
+    const inRoots = await resolveInsideRoots(path, options.roots)
+    if (inRoots.ok || typeof path !== 'string' || options.listedPaths === undefined) return inRoots
+    const listed = await options.listedPaths()
+    return listed.length === 0 ? inRoots : resolveInsideRoots(path, listed)
   }
 }

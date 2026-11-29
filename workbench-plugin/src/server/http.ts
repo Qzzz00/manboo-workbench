@@ -10090,6 +10090,26 @@ export async function startWorkbenchServer(
       sendJson(res, 200, { ok: true })
       return
     }
+    /**
+     * 「素材管理格内打开」(2026-11-29 自媒体布局第三回合):点素材入口不再弹 Finder(它占窗口槽、跟槽里的应用打架),
+     * 文件夹内容直接在那一格里列出来;双击用默认应用打开;「复制」把文件放进剪贴板,到槽里的应用粘贴。
+     * 范围与 `/files/reveal` 同一份(扫描根,或界面上列出来的素材文件夹之内),越界 400 + 那句人话、一条命令都不跑。
+     * **只认回环**:不放进自定义模块那张表(那张表连 /files/reveal 都拿掉了)。
+     */
+    if ((path === '/files/list' || path === '/files/open' || path === '/files/copy') && req.method === 'POST') {
+      if (!loopback) { sendJson(res, 403, { error: '只能在本机操作素材格' }); return }
+      const action = reveal === undefined ? undefined : path === '/files/list' ? reveal.list : path === '/files/open' ? reveal.open : reveal.copy
+      if (action === undefined) { sendJson(res, 404, { error: '素材格内打开未启用' }); return }
+      const text = await readBody(req)
+      let body: unknown
+      try { body = JSON.parse(text) } catch { sendJson(res, 400, { error: 'body 不是合法 JSON' }); return }
+      const raw = (body ?? {}) as Record<string, unknown>
+      if (typeof raw.path !== 'string' || raw.path === '') { sendJson(res, 400, { error: 'path 必须是非空字符串' }); return }
+      const result = await action(raw.path)
+      if (!result.ok) { sendJson(res, 400, { error: result.reason }); return }
+      sendJson(res, 200, result)
+      return
+    }
 
     /**
      * 「打开一个**素材文件夹**」(2026-10-01,卡「小组件派出去与改造内置」第 3 件)。

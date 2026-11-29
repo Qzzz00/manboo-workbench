@@ -1,4 +1,12 @@
 /*
+ * ## 2026-11-29(自媒体布局第三回合):素材入口在这一格里打开,不再弹 Finder
+ *
+ * 维护者原话整理:点素材入口会打开 Finder,它占窗口槽、跟槽里的应用打架。改成文件夹内容直接在这一格里展开:
+ * 文件名单、双击打开(默认应用)、「复制」(文件进剪贴板,到槽里的应用粘贴)、把文件拖进窗口槽的应用
+ * (拖出去的是 text/uri-list 的 file:// 地址 + 纯文本路径);打开着的文件夹记在 localStorage,点别的应用不退回。
+ * 服务端三条口子:POST /files/list | /files/open | /files/copy(只认回环,范围同 /files/reveal)。
+ */
+/*
  * ## 2026-10-21:搬出本体,进用户层(卡「分层第一刀」,设计 docs/设计-分层第一刀-2026-10-21.md)
  *
  * 原来在 workbench-plugin/src/client/air/files.js,编进本体;现在是用户层里的一格小组件,
@@ -50,7 +58,7 @@
  * 老本体没有就照旧);搜索框带图标、写「搜索 N 项待整理文件」;列表整列可滚,不再先只列 5 条;每行 图标 · 名 · 位置 · ↗;
  * 搜不到画「没有找到匹配项」那一块(带「清除搜索」)。定位逻辑一个字没动。稿里还有一颗「+ 添加文件夹」,本体没有对应的口,不画。
  */
-const { useState } = require('react')
+const { useEffect, useState } = require('react')
 const { jsx } = require('react/jsx-runtime')
 const host = require('@workbench/host')
 const { ModuleBox, Dialog, Icon } = host.ui
@@ -65,12 +73,23 @@ const { FilesModule: LegacyFilesModule } = host.builtin
             const [feedback,setFeedback]=useState("");
             const [busy,setBusy]=useState(false);
             const [listOpen,setListOpen]=useState(false);
-            async function locate(path,name){
-                if(busy)return;
-                setSelected(path);setBusy(true);setFeedback(`正在定位「${name}」…`);
-                try{const r=await fetchImpl(`${baseUrl}/files/reveal`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({path})});const j=await r.json();if(!r.ok||j.ok!==true)throw new Error(j.error??"访达未响应");setFeedback(`已在访达中定位「${name}」`);}
-                catch(e){setFeedback(`定位未完成：${e instanceof Error?e.message:"请重试"}`);}finally{setBusy(false);}
-            }
+            /* 2026-11-29 自媒体布局第三回合「素材管理格内打开」:点素材入口不再弹 Finder(它会占窗口槽、跟槽里的应用打架)。
+               文件夹内容直接在这一格里展开:文件名单、双击打开、能复制(文件进剪贴板,到槽里的应用粘贴)、
+               能把文件拖进窗口槽的应用;打开着的那个文件夹记在 localStorage,点别的应用 / 重画都不退回。 */
+            const OPEN_KEY="ben-wb:files-open";
+            const [openDir,setOpenDir]=useState(()=>{try{const raw=window.localStorage?.getItem(OPEN_KEY);const v=raw?JSON.parse(raw):null;return v&&typeof v.path==="string"&&typeof v.name==="string"?v:null}catch{return null}});
+            const [listing,setListing]=useState(null);
+            async function post(path,body){const r=await fetchImpl(`${baseUrl}${path}`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});let j={};try{j=await r.json()}catch{}if(!r.ok||j.ok!==true)throw new Error(j.error??"没有响应");return j}
+            function remember(dir){try{if(dir)window.localStorage?.setItem(OPEN_KEY,JSON.stringify(dir));else window.localStorage?.removeItem(OPEN_KEY)}catch{}}
+            function browse(path,name){const dir={path,name};setOpenDir(dir);remember(dir);setSelected("");setFeedback("")}
+            function back(){setOpenDir(null);remember(null);setListing(null);setFeedback("")}
+            useEffect(()=>{if(!openDir)return undefined;let live=true;setListing({path:openDir.path,loading:true,entries:[]});
+                post("/files/list",{path:openDir.path}).then(j=>{if(live)setListing({path:openDir.path,entries:Array.isArray(j.entries)?j.entries:[],truncated:j.truncated===true})},e=>{if(live)setListing({path:openDir.path,entries:[],error:e instanceof Error?e.message:"请重试"})});
+                return()=>{live=false}},[openDir?.path]);
+            async function openFile(f){if(busy)return;setSelected(f.path);setBusy(true);try{await post("/files/open",{path:f.path});setFeedback(`已打开「${f.name}」`)}catch(e){setFeedback(`没打开：${e instanceof Error?e.message:"请重试"}`)}finally{setBusy(false)}}
+            async function copyFile(f){setSelected(f.path);try{await post("/files/copy",{path:f.path});setFeedback(`已复制「${f.name}」，到窗口槽的应用里粘贴即可`)}catch(e){setFeedback(`没复制上：${e instanceof Error?e.message:"请重试"}`)}}
+            function dragFile(e,f){try{e.dataTransfer.setData("text/uri-list",`file://${encodeURI(f.path)}`);e.dataTransfer.setData("text/plain",f.path);e.dataTransfer.effectAllowed="copy"}catch{}}
+            const activate=f=>f.kind==="dir"?browse(f.path,f.name):openFile(f);
             const entries=[...Object.entries(assetDirs??{}).map(([name,path])=>({name,path,kind:"dir"})),...Object.entries(assetFiles??{}).map(([name,path])=>({name,path,kind:"file"}))];
             const all=inbox?.items??[];
             const files=all.filter(f=>!query.trim()||f.name.toLowerCase().includes(query.trim().toLowerCase()));
@@ -90,20 +109,42 @@ const { FilesModule: LegacyFilesModule } = host.builtin
 .ben-wb .creator-files .cf-file-name{color:var(--wb-ink);font-size:11.5px;font-weight:500}
 .ben-wb .creator-files .cf-file-path{margin-top:3px;color:var(--wb-faint);font-size:10px;opacity:1}
 .ben-wb .creator-files .cf-icon{width:16px;height:16px;color:var(--wb-sub)}
-.ben-wb .creator-files .cf-arrow{width:12px;height:12px;color:var(--wb-faint);font-size:12px}`;
+.ben-wb .creator-files .cf-arrow{width:12px;height:12px;color:var(--wb-faint);font-size:12px}
+/* 2026-11-29 格内打开:一行 = 主按钮(单击选中、双击 / 回车打开)+「复制」;能拖的行拿手型。 */
+.ben-wb .creator-files .cf-file{display:flex;align-items:center}
+.ben-wb .creator-files .cf-file[draggable=true]{cursor:grab}
+.ben-wb .creator-files .cf-file-main{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px;padding:0;border:0;background:transparent;text-align:left}
+.ben-wb .creator-files .cf-file[data-selected=true] .cf-file-name{font-weight:600}
+.ben-wb .creator-files .cf-copy{flex:none;padding:2px 8px;border:var(--wb-hair) solid var(--wb-line);border-radius:6px;background:transparent;color:var(--wb-sub);font-size:11px;transition:background-color .12s ease}
+.ben-wb .creator-files .cf-copy:hover{background:var(--wb-soft);color:var(--wb-ink)}
+.ben-wb .creator-files .cf-browse{min-height:0;flex:1;display:flex;flex-direction:column;gap:8px;overflow-y:auto}
+.ben-wb .creator-files .cf-browse-head{display:flex;align-items:center;gap:10px}
+.ben-wb .creator-files .cf-back{padding:4px 9px;border:0;border-radius:6px;background:var(--wb-soft);font-size:11px}
+.ben-wb .creator-files .cf-back:hover{background:var(--wb-field)}
+.ben-wb .creator-files .cf-browse-name{font-size:12px;font-weight:600}`;
             const ico=name=>Icon?h(Icon,{name,size:16}):null;
             const fileIcon=kind=>ico(kind==="dir"?"folder":"file-text");
-            const row=f=>h("button",{type:"button",className:"cf-file",title:f.path,"aria-label":`在访达中定位 ${f.name}`,disabled:busy,"data-selected":selected===f.path,onClick:()=>locate(f.path,f.name)},h("span",{className:"cf-icon"},fileIcon(f.kind)),h("span",{className:"cf-file-copy"},h("span",{className:"cf-file-name"},f.name),h("span",{className:"cf-file-path"},f.path)),h("span",{className:"cf-arrow","aria-hidden":true},Icon?h(Icon,{name:"arrow-up-right",size:12}):"↗"));
+            const row=f=>h("div",{className:"cf-file","data-kind":f.kind,"data-selected":selected===f.path,draggable:f.kind==="file",onDragStart:e=>dragFile(e,f)},
+                h("button",{type:"button",className:"cf-file-main",title:f.path,"aria-label":f.name,onClick:()=>setSelected(f.path),onDoubleClick:()=>activate(f),onKeyDown:e=>{if(e.key==="Enter"){e.preventDefault();activate(f)}}},h("span",{className:"cf-icon"},fileIcon(f.kind)),h("span",{className:"cf-file-copy"},h("span",{className:"cf-file-name"},f.name),f.hint!==false&&h("span",{className:"cf-file-path"},f.path))),
+                f.kind==="file"&&h("button",{type:"button",className:"cf-copy","aria-label":`复制 ${f.name}`,onClick:()=>copyFile(f)},"复制"));
+            const browseView=()=>h("div",{className:"cf-browse"},
+                h("div",{className:"cf-browse-head"},h("button",{type:"button",className:"cf-back",onClick:back},"← 素材入口"),h("strong",{className:"cf-browse-name"},openDir.name)),
+                feedback&&h("div",{className:"cf-status",role:"status","aria-live":"polite"},feedback),
+                !listing||listing.loading?h("p",{className:"cf-note"},"正在读这个文件夹…")
+                    :listing.error?h("p",{className:"cf-error",role:"alert"},`打不开这个文件夹：${listing.error}`)
+                    :listing.entries.length===0?empty("这个文件夹是空的","把素材放进来，这里就列出来。","","","folder")
+                    :h("div",{className:"cf-list",role:"list","aria-label":`${openDir.name} 里的文件`},...listing.entries.map(f=>row({...f,hint:false}))),
+                listing?.truncated&&h("p",{className:"cf-note"},"只列了前 300 项"));
             const empty=(title,hint,action,onAction,icon)=>h("div",{className:"cf-empty"},ico(icon),h("strong",{},title),h("p",{},hint),action&&h("button",{type:"button",onClick:onAction},action,Icon&&h(Icon,{name:"arrow-right"})));
             const head=headerWith&&Dialog?headerWith(h("button",{type:"button",onClick:()=>setListOpen(true)},`${all.length} 项`,Icon?h(Icon,{name:"chevron-right"}):" ›")):header;
             return h(ModuleBox,{...box},h("section",{className:"ben-wb__card ben-wb__card--fill","aria-labelledby":headingId},head,h("style",{},css),h("div",{className:"creator-files"},
                 h("div",{className:"cf-tabs"},h("button",{type:"button","aria-pressed":mode==="library",onClick:()=>setMode("library")},ico("folder"),"素材入口"),h("button",{type:"button","aria-pressed":mode==="advanced",onClick:()=>setMode("advanced")},ico("layers"),"整理与图谱")),
-                mode==="library"?h("div",{className:"cf-library"},
-                    entries.length>0&&h("div",{className:"cf-grid","aria-label":"素材分类"},...entries.map(f=>h("button",{type:"button",className:"cf-folder",title:f.path,"aria-label":`定位${f.name}`,disabled:busy,"data-selected":selected===f.path,onClick:()=>locate(f.path,f.name)},h("span",{className:"cf-icon"},fileIcon(f.kind)),h("span",{},f.name)))),
+                mode==="library"?(openDir?browseView():h("div",{className:"cf-library"},
+                    entries.length>0&&h("div",{className:"cf-grid","aria-label":"素材分类"},...entries.map(f=>h("button",{type:"button",className:"cf-folder",title:f.path,"aria-label":`打开${f.name}`,disabled:busy,"data-selected":selected===f.path,onClick:()=>activate(f)},h("span",{className:"cf-icon"},fileIcon(f.kind)),h("span",{},f.name)))),
                     feedback&&h("div",{className:"cf-status",role:"status","aria-live":"polite"},feedback,h("small",{},selected)),
                     h("label",{className:"cf-search"},ico("scan-search"),h("input",{type:"search",placeholder:`搜索 ${all.length} 项待整理文件`,"aria-label":"搜索待整理文件",value:query,onChange:e=>setQuery(e.target.value)})),
                     files.length?h("div",{className:"cf-list"},...files.map(row)):query.trim()?empty("没有找到匹配项","换一个词，或清除搜索。","清除搜索",()=>setQuery(""),"scan-search"):empty("还没有待整理文件","收件箱里来了新文件，会列在这里。","","","folder"),
-                    inbox?.error&&h("p",{className:"cf-error",role:"status"},inbox.error)):
+                    inbox?.error&&h("p",{className:"cf-error",role:"status"},inbox.error))):
                     h("div",{className:"cf-advanced"},h(LegacyFilesModule,{...props,box:{...box},header:null,headingId:undefined}))
             ),listOpen&&h(Dialog,{title:"待整理文件",onClose:()=>setListOpen(false),...(veil?{veil}:{})},
                 all.length?h("div",{className:"cf-list"},...all.map(row)):empty("还没有文件","收件箱里来了新文件，会列在这里。","","","folder"))));

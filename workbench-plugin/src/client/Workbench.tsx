@@ -467,6 +467,8 @@ function WorkbenchOverlayInner({
   const [stageView, setStageView] = useState<'module' | 'slot'>('module')
   /** 中间大区放着别的格时点了左栏应用:先切回窗口槽、报矩形,再切这一个(见下面那个 effect)。 */
   const pendingAppRef = useRef<string | undefined>(undefined)
+  /** 点「内容流水线」时藏起来的那扇窗(2026-11-29 第三回合):点回「窗口槽」时把它切回来。 */
+  const hiddenStageAppRef = useRef<string | undefined>(undefined)
 
   const feed = useWorkbenchState({
     ...(serviceBaseUrl === undefined ? {} : { baseUrl: serviceBaseUrl }),
@@ -2396,6 +2398,34 @@ function WorkbenchOverlayInner({
   }
 
   /**
+   * 中间大区那一对切换键:**点了谁就显示谁,不要第二下**(2026-11-29 第三回合,维护者原话整理)。
+   *
+   * 以前点「内容流水线」只走 slotHidden 那条路(撤贴靠、清矩形):置顶着的窗撤了贴靠照样盖在主区上,
+   * 要再点一次小窗才让开。现在当场 `POST /dock/hide`(藏起来、不除名,同事务官标签占位那一招),
+   * 已经在流水线上再点也藏 —— 别的路把窗弄出来盖住时,一下就让开。点回「窗口槽」时,
+   * 那扇窗排进 pendingAppRef,由上面那个 effect 报完矩形再 `/dock/switch` 切回来(顺序不能反)。
+   * 只在壳里发:浏览器里没有原生窗可藏。叠是空的就什么都不发。做产品模板没有这对键。
+   */
+  const currentDockApp = feed.state.dock?.stack.find(tab => tab.current)?.key
+  const showStageModule = (): void => {
+    setStageView('module')
+    if (!shellMode) return
+    const app = currentDockApp ?? hiddenStageAppRef.current
+    if (app === undefined) return
+    hiddenStageAppRef.current = app
+    void postSilently(`${feed.baseUrl}/dock/hide`, {}, serviceFetch ?? fetch)
+  }
+  const showStageSlot = (): void => {
+    const app = shellMode ? currentDockApp ?? hiddenStageAppRef.current : undefined
+    if (stageView === 'slot') {
+      if (app !== undefined) void postSilently(`${feed.baseUrl}/dock/switch`, { app }, serviceFetch ?? fetch)
+      return
+    }
+    pendingAppRef.current = app
+    setStageView('slot')
+  }
+
+  /**
    * 横屏那一版的模块区(2026-09-18)。结构参考 Codex 早先那份原型与 Ben 的截图,
    * **只取布局,不接它的示例数据、不搬它的视觉**(黑白微光风格一字未动)。
    *
@@ -2550,10 +2580,10 @@ function WorkbenchOverlayInner({
             >
               {slotModule !== undefined && (
                 <div className="ben-wb__stage-switch" role="tablist" aria-label={STAGE_SWITCH_LABEL}>
-                  <button type="button" role="tab" aria-selected={stageView === 'module'} onClick={() => setStageView('module')}>
+                  <button type="button" role="tab" aria-selected={stageView === 'module'} onClick={showStageModule}>
                     {titleOf(stageModule.id)}
                   </button>
-                  <button type="button" role="tab" aria-selected={stageView === 'slot'} onClick={() => setStageView('slot')}>
+                  <button type="button" role="tab" aria-selected={stageView === 'slot'} onClick={showStageSlot}>
                     {titleOf('slot')}
                   </button>
                 </div>

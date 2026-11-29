@@ -368,6 +368,7 @@ export function templateStateView(
     project_word: template.project_word,
     project_empty_line: template.project_empty_line,
     module_titles: { ...DEFAULT_MODULE_TITLES, ...template.module_titles },
+    ...(template.projects_cell === undefined ? {} : { projects_cell: template.projects_cell }),
     board_lanes: template.board_lanes,
     ...(Object.keys(assetDirs).length === 0 ? {} : { asset_dirs: assetDirs }),
     ...(Object.keys(assetFiles).length === 0 ? {} : { asset_files: assetFiles }),

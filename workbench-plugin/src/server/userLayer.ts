@@ -485,6 +485,7 @@ export function contractText(dir: string): string {
     '- `contract` 现在只有 1;缺省不写就当 1。',
     '- `name` 缺省用文件名;`project_word` / `project_empty_line` 不写就是「做产品」模板的样子。',
     '- `project_source` 只认 `"git"`(项目 = 仓库)或 `"accounts"`(项目 = 账号文件夹),缺省 `"git"`。',
+    '- `projects_cell`(2026-11-29 起):可省。写 `"timeline"` = 项目区那一格换成「项目时间带」(一行一个项目,看 Kimi / Codex / Claude 今天各干了什么、此刻谁在等你),旧协作区全部功能收进那一格的「展开完整协作区」;不写就是项目区。只认这一个值。',
     '- `portrait` / `landscape`:非空数组,每个模块要有 `id`(文字)、`order` / `row` / `basis_pct`(数字),可选 `col` / `width_pct` / `side_pct`(数字)、`region`(只认 `"side"` / `"deck"` / `"stage"`)、`hidden`(true / false)。',
     '- `region: "stage"`(2026-11-28 起):横屏的中间大区交给这一格(比如自媒体的 `pipeline` 内容流水线),窗口槽改成按需切换 —— 中间大区上面一排「这一格 | 窗口槽」,点左栏应用会自己切到窗口槽。只认第一格写了 stage 的;窗口槽那一格别删,收起它左栏应用栏也跟着不见。',
     '- `apps`:每个应用要有 `kind`(只认 `"native"` / `"web"`)、`key`、`label`;`"web"` 还必须有 `url`;`app_name` / `bundle_id` / `bundle_note` 可选。',
@@ -976,6 +977,9 @@ export async function parseLayoutTemplate(
   if (m.project_source !== undefined && m.project_source !== 'git' && m.project_source !== 'accounts') {
     return layoutBroken(dirName, 'project_source 只认 "git"(项目 = 仓库)或 "accounts"(项目 = 账号文件夹)', name)
   }
+  if (m.projects_cell !== undefined && m.projects_cell !== 'timeline') {
+    return layoutBroken(dirName, 'projects_cell 只认 "timeline"(项目区那一格换成项目时间带);不写就是项目区', name)
+  }
   const portrait = parseLayoutModules('portrait', m.portrait)
   if (!portrait.ok) return layoutBroken(dirName, portrait.problem, name)
   const landscape = parseLayoutModules('landscape', m.landscape)
@@ -1062,6 +1066,7 @@ export async function parseLayoutTemplate(
     project_empty_line: textOf(m.project_empty_line) ?? PRODUCT_TEMPLATE.project_empty_line,
     ...(filesEmptyLine === undefined ? {} : { files_empty_line: filesEmptyLine }),
     project_source: (m.project_source as 'git' | 'accounts' | undefined) ?? 'git',
+    ...(m.projects_cell === 'timeline' ? { projects_cell: 'timeline' as const } : {}),
     portrait: portrait.modules,
     landscape: landscape.modules,
     module_titles: moduleTitles,

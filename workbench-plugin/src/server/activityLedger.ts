@@ -13,16 +13,26 @@
  * 时刻都是**本机观察到的**(Unix 秒),不追求模型内部精确开工时间。没写 end 的那段(进程中途没了)
  * 折叠时收在最后一次观察到的时刻(最后一条 still / start),不编时长;此刻还在干活的画到「现在」。
  * source 是开放的字符串(claude / codex / kimi / ima …),以后接 Gemini 不用改结构。
+ *
+ * 只记**他在 Claude / Codex / Kimi 窗口里敲的会话**(需求规格 A;来源表 {@link ACTIVITY_SESSION_SOURCES}):
+ * 事务官自己的会话(dsh)不是「各家在干什么」;工作台自检起的会话(selfcheck)舞台、会话列表、「执行」都不数,这里也不数。
  */
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { SessionStore } from './sessions.ts'
+import type { SessionRecord, SessionStore } from './sessions.ts'
+import { isHisSession } from '../running.ts'
 import { localDayOf } from '../todayTodos.ts'
 
 /** 干活期间多久记一次心跳(秒)。 */
 export const ACTIVITY_BEAT_SEC = 5 * 60
 /** 手动补一笔认的来源(窗口型、没有会话记录文件的那几家)。 */
 export const ACTIVITY_MANUAL_SOURCES = ['ima'] as const
+/** 自动进账的来源(有会话记录文件的那几家)。Gemini 本期不接;以后接往这里加一个字,结构不动。 */
+export const ACTIVITY_SESSION_SOURCES: readonly string[] = ['claude', 'codex', 'kimi']
+
+function tracked(record: SessionRecord): boolean {
+  return ACTIVITY_SESSION_SOURCES.includes(record.agent) && isHisSession(record)
+}
 
 export interface ActivitySegment {
   key: string
@@ -104,7 +114,8 @@ export function createActivityLedger(opts: { dir: string }): ActivityLedger {
 
   return {
     observe(store, nowSec) {
-      for (const record of Object.values(store)) {
+      const records = Object.values(store).filter(tracked)
+      for (const record of records) {
         const sessionKey = `${record.agent}:${record.session_id}`
         const current = open.get(sessionKey)
         const activity = record.activity?.line
@@ -129,7 +140,7 @@ export function createActivityLedger(opts: { dir: string }): ActivityLedger {
         }
       }
       // 会话表里整条没了(被收掉)的,当场收尾。
-      const alive = new Set(Object.values(store).map(record => `${record.agent}:${record.session_id}`))
+      const alive = new Set(records.map(record => `${record.agent}:${record.session_id}`))
       for (const [sessionKey, current] of open) {
         if (alive.has(sessionKey)) continue
         open.delete(sessionKey)

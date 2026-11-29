@@ -97,6 +97,7 @@ import { TodayModule } from './TodayModule.tsx'
 import { PipelineModule } from './PipelineModule.tsx'
 import { AgendaModule } from './AgendaModule.tsx'
 import { AiCostModule } from './AiCostModule.tsx'
+import { TimelineModule } from './TimelineModule.tsx'
 import { STAGE_SWITCH_LABEL } from './pipelineModel.ts'
 import { MeNameProvider } from './meName.tsx'
 // 事务官要问的话、要批的事(2026-09-25,卡 M):DSH 原始界面上那颗「‹ 回工作台」、「事务官」标签上的气泡、系统通知点回来。
@@ -1023,6 +1024,13 @@ function WorkbenchOverlayInner({
    * 2026-11-09 起还认服务端下发的总开关:老工作台 / 开源版关着时这一格整块不出现(fail-closed)。
    */
   const collabOn = feed.state.tasks !== undefined && feed.state.collab_enabled === true
+  /**
+   * 协作区收编(2026-11-29 自媒体布局第四回合 E):模板写了 `projects_cell: 'timeline'`(起步层 ops.json)时,
+   * 项目区那一格是「项目时间带」,旧协作区全部功能收进「展开完整协作区」(collabFull 那一层),窗口槽里那颗去协作区的键撤掉。
+   * 只认这个字段:不按 id(冻结的旧运营夹具与她自己写的模板不跟着换)、不按标题(标题他一句话就能改)。
+   * 做产品模板永远不带它,项目区 / 窗口槽逐字照旧。
+   */
+  const timeBandOn = feed.state.template?.projects_cell === 'timeline'
   const activeModuleGone = activeModuleId !== null
     && !customModules.some(module => module.id === activeModuleId)
   const moduleActive = butlerActive && activeModuleId !== null && !activeModuleGone
@@ -2131,6 +2139,24 @@ function WorkbenchOverlayInner({
       onResizeEnd: handleModuleResizeEnd,
     }
 
+    // 2026-11-29 自媒体布局第四回合(协作区收编):模板写了 projects_cell: 'timeline' 时这一格是「项目时间带」;
+    // 旧协作区全部功能收进「展开完整协作区」(collabFull 那一层),平时不出现。做产品模板照旧走下面 ProjectsModule。
+    if (id === 'projects' && timeBandOn) {
+      return (
+        <TimelineModule
+          key={module.id}
+          box={boxProps}
+          header={header}
+          headingId={headingId}
+          baseUrl={feed.baseUrl}
+          fetchImpl={serviceFetch ?? fetch}
+          state={feed.state}
+          // 「在等你」红点 = 悬浮窗里那张「等你确认」(同球下「等你 n」那条路:展开浮窗、摊开那一件)。
+          onOpenWaiting={key => setFocusAsk({ key: key ?? firstAskKey, at: Date.now() })}
+          {...(collabOn ? { onOpenFullCollab: () => setCollabFull(true) } : {})}
+        />
+      )
+    }
     if (id === 'projects') {
       return (
         <ProjectsModule
@@ -2197,7 +2223,7 @@ function WorkbenchOverlayInner({
           butlerWaiting={{ ...butlerWaiting, onOpen: () => setFocusAsk({ key: firstAskKey, at: Date.now() }) }}
           {...(focusAsk === undefined ? {} : { focusAsk })}
           butlerInFloat={butlerInFloat}
-          {...(collabOn ? { onOpenCollab: () => setCollabFull(true) } : {})}
+          {...(collabOn && !timeBandOn ? { onOpenCollab: () => setCollabFull(true) } : {})}
           {...(emptyOf('slot') === undefined ? {} : { empty: emptyOf('slot') as EmptyView })}
           {...(emptyOf('butler') === undefined ? {} : { butlerEmpty: emptyOf('butler') as EmptyView })}
           {...accessProps}

@@ -126,6 +126,17 @@ export interface WorkbenchTemplate {
    * 两处都换了之后,内核假设表 A-1 那一整段(项目枚举 = 找 git 仓库)才真的挪得动。
    */
   project_source: ProjectSourceId
+  /**
+   * 项目区那一格装什么(2026-11-29 自媒体布局第四回合 E:协作区收编)。可省。
+   *
+   * - 缺席:项目区照旧(项目行 / 接了任务账就是协作区)—— 做产品那一份、重建前那份运营排布都是这个;
+   * - `'timeline'`:换成「项目时间带」(按项目分行看各家今天在干什么,client/TimelineModule.tsx),
+   *   旧协作区全部功能收进那一格的「展开完整协作区」,窗口槽里那颗去协作区的键撤掉。起步层 ops.json 写了它。
+   *
+   * 为什么是一个字段、不按模板 id 或标题判:按 id 会把冻结的旧运营夹具与她自己写的模板一起换掉;
+   * 标题他一句话就能改(`layout.titles` 盖在模板标题上),显示的字不能当开关。
+   */
+  projects_cell?: 'timeline'
   /** 竖屏那一份模块布局。 */
   portrait: readonly LayoutModule[]
   /** 横屏那一份模块布局。 */

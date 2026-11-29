@@ -1014,6 +1014,11 @@ export interface TemplateStateView {
   project_empty_line: string
   /** 模块标题。**已经把模板的覆盖与默认合并好了**,客户端直接取,不再自己兜底。 */
   module_titles: Readonly<Record<string, string>>
+  /**
+   * 项目区那一格装什么(2026-11-29 自媒体布局第四回合,见 templates.ts `WorkbenchTemplate.projects_cell`)。
+   * `'timeline'` = 「项目时间带」;缺席 = 项目区照旧(做产品那一份永远缺席)。additive 可选,老客户端不认就当缺席。
+   */
+  projects_cell?: 'timeline'
   /** 看板列(事项按哪几个环节分列)。空数组 = 这个模板不换列。 */
   board_lanes: readonly string[]
   /**

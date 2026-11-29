@@ -51,6 +51,7 @@ import { deliverInvitations } from './collabDelivery.ts'
 import { staleRelation, staleUpstreamTasks } from './collabRelations.ts'
 import type { InvitationDispatch } from './collabDelivery.ts'
 import type { TimerRunner } from './collabTimers.ts'
+import { localDayOf } from '../todayTodos.ts'
 
 export interface CollabRouteContext {
   req: IncomingMessage
@@ -550,6 +551,11 @@ export function createCollabRoutes(deps: CollabRoutesDeps) {
      * `?task_id=` 一张卡;`?goal_id=` 一整个目标;**不带参数 = 全部未结卡**(一次请求)——
      * 悬浮球要数「在跑的事项」,而板上没归目标的卡 `goal_id` 是空的,按目标逐个查永远查不到它们。
      * 「未结」照「收场只有一张表」那张表(`jobKey.SETTLED_TASK_STATUS`),不另写一份判法。
+     *
+     * 第四种(2026-11-29 自媒体布局第四回合,项目时间带):`?date=YYYY-MM-DD` = **那一天开工的**片段,
+     * 含已收场的卡(办完收场的那段也是那一天干的活;不带参数那一读一收卡就看不见它)。日期按片段的开工时刻
+     * (有开工证据取 `execution_started_observed_at`,没有取派出 `started_at`),本机日期;可与 task_id / goal_id 叠用
+     * (叠用时先按那两样取卡,再按日期筛)。写错了 400,不猜。前三种一字不动。
      */
     if (path === '/collab/runs' && req.method === 'GET') {
       // 8791 第六轮第 3 轮:这条读路不再触发对账,只读上一次对账快照。
@@ -557,14 +563,24 @@ export function createCollabRoutes(deps: CollabRoutesDeps) {
       const params = new URL(req.url ?? '/', 'http://x').searchParams
       const taskId = params.get('task_id')
       const goalId = params.get('goal_id')
+      const date = params.get('date')
+      if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { sendJson(res, 400, { error: 'date 要写成 YYYY-MM-DD' }); return true }
       const state = await tasks.list()
       const taskIds = taskId !== null && taskId !== ''
         ? [taskId]
         : goalId !== null && goalId !== ''
           ? state.tasks.filter(one => goalIdOf(one) === goalId).map(one => one.id)
-          : state.tasks.filter(one => !SETTLED_TASK_STATUS.includes(one.status)).map(one => one.id)
+          : date !== null
+            ? state.tasks.map(one => one.id)
+            : state.tasks.filter(one => !SETTLED_TASK_STATUS.includes(one.status)).map(one => one.id)
       const nowMs = now()
-      const runs = taskIds.flatMap(id => runSegmentsOf(id, deps.jobLog?.events(id) ?? [], nowMs, state.tasks.find(one => one.id === id)))
+      const all = taskIds.flatMap(id => runSegmentsOf(id, deps.jobLog?.events(id) ?? [], nowMs, state.tasks.find(one => one.id === id)))
+      const runs = date === null
+        ? all
+        : all.filter((run) => {
+            const startedMs = Date.parse(run.execution_started_observed_at ?? run.started_at)
+            return Number.isFinite(startedMs) && localDayOf(new Date(startedMs)) === date
+          })
       sendJson(res, 200, { runs })
       return true
     }

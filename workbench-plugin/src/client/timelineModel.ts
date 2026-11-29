@@ -1,0 +1,260 @@
+/**
+ * 「项目时间带」的算法(2026-11-29 自媒体布局第四回合 B + C + F:协作区收编)。纯函数,一行 I/O 都没有。
+ *
+ * 维护者:一个人 + 多个 AI 工具,一个项目同时用 Kimi / Codex / Claude 分工 —— 要「一眼看到现在、一屏看懂今天」。
+ * - 一行一个**项目**:手动会话段(活跃台账 /activity/day)与派活段(/collab/runs?date= 的 RunSegment)**同口径**叠在同一行,
+ *   不分成两个概念;同一条会话既在台账里又是派活,只画派活那一段(它带着卡的项目)。
+ * - **空的项目行不画**:当天一段都没有的项目不出一行(只有在办任务也不出) —— 没填任何数据的日子如实空白。
+ * - 有段的那一行列这个项目的在办任务与进度(选题读 stage、功能读 feature_stage、其余读状态;不新造一套进度)。只在看今天时列:
+ *   任务的进度是现在的,不是历史那一天的。
+ * - 横轴默认 9:00–24:00;当天有更早的记录就包住(按整点)。一段记在它开始的那一天(跨午夜的不拆)。
+ * - 「现在」一行:每家挑最要紧的那条会话;「在等你」是唯一要处理的(红点),带「等你确认」那一堆里那一张的键;
+ *   窗口型来源(ima)没有会话记录文件,写「未接入」。
+ * - 各家固定色 = 工作台「一家一色」那一套(style.ts `.ben-wb__task-who[data-agent=…]`,两套布局共用):
+ *   底取深那一档、字取浅那一档,与卡面上那一家的小名牌同一个样子 —— 克制;红只留给「在等你」。
+ */
+import type { RunSegment, SessionView, TaskView } from '../protocol.ts'
+import { STATUS_TITLES } from '../protocol.ts'
+import { isHisSession } from '../running.ts'
+import { sessionJobId } from '../server/jobKey.ts'
+
+export const TIMELINE_COPY = {
+  title: '项目时间带',
+  now: '现在',
+  empty: '这一天没有记录',
+  prevDay: '前一天',
+  nextDay: '后一天',
+  pickDay: '选日期',
+  today: '今天',
+  backToday: '回到今天',
+  add: '补一笔',
+  addSource: '补哪一家',
+  addProject: '为哪个项目',
+  addMinutes: '干了多少分钟',
+  addStart: '从几点开始',
+  addEnd: '到几点结束',
+  addActivity: '干了什么',
+  addSubmit: '记上',
+  addCancel: '先不记',
+  addNeedWhat: '写一句干了什么再记',
+  addNeedStart: '补以前那天要写从几点开始',
+  addBadTime: '起止不对:结束要晚于开始',
+  addFailed: '没记上,再试一次',
+  manual: '手动',
+  dispatched: '派活',
+  fullCollab: '展开完整协作区',
+  unwired: '未接入',
+  idle: '空闲',
+} as const
+
+/** 「现在」一行与图例按这个顺序。以后接 Gemini 往这里加一个字(台账的来源表同步加,见 server/activityLedger.ts)。 */
+export const TIMELINE_SOURCES = ['kimi', 'codex', 'claude'] as const
+/** 窗口型来源(没有会话记录文件):不进台账,只能手动补一笔;「现在」一行写「未接入」。 */
+export const TIMELINE_WINDOW_SOURCES = ['ima'] as const
+
+/** 各家在时间带上的名字(需求规格原样:Kimi / Codex / Claude / ima)。不认识的来源退回登记表里的名字。 */
+export const TIMELINE_NAMES: Readonly<Record<string, string>> = { kimi: 'Kimi', codex: 'Codex', claude: 'Claude', ima: 'ima' }
+
+/**
+ * 各家固定色:与 style.ts 里那一家小名牌(`.ben-wb__task-who[data-agent=…]`)同值,两处要改一起改
+ * (client-timeline-model 那条用例对着 style.ts 钉住)。ima(窗口型、只能手动补)不在家族色里,走中性那一档。
+ */
+export const TIMELINE_FAMILY: Readonly<Record<string, { bg: string, fg: string }>> = {
+  claude: { bg: '#4a3324', fg: '#e8a87c' },
+  codex: { bg: '#25402f', fg: '#7fd1a0' },
+  kimi: { bg: '#3b2b4d', fg: '#c9a0f0' },
+}
+const WINDOW_FAMILY = { bg: 'var(--wb-field)', fg: 'var(--wb-ink)' }
+
+/** 那一家的段色:家族色;ima 中性;不认识的来源(以后接的)用登记表那一格的颜色、深字。 */
+export function familyOf(source: string, registryColor: string): { bg: string, fg: string } {
+  const known = TIMELINE_FAMILY[source]
+  if (known !== undefined) return known
+  if ((TIMELINE_WINDOW_SOURCES as readonly string[]).includes(source)) return WINDOW_FAMILY
+  return { bg: registryColor, fg: '#171717' }
+}
+
+/** 台账里的一段(与服务端 activityLedger.ts 的 ActivitySegment 同形)。 */
+export interface LedgerSegment {
+  key: string
+  source: string
+  session_id?: string
+  project: string
+  /** Unix 秒。 */
+  start: number
+  end: number
+  ongoing: boolean
+  activity?: string
+  manual?: true
+}
+
+/** 画在时间带上的一段:台账段或派活段,同一个口径。 */
+export interface BandSegment extends LedgerSegment {
+  /** 派活产生的(RunSegment):详情里说一句,样子与手动会话段一样。 */
+  dispatched?: true
+  task_id?: string
+  run_status?: RunSegment['status']
+}
+
+export interface TimelineRow {
+  project: string
+  segments: BandSegment[]
+  tasks: { id: string, title: string, progress: string }[]
+}
+
+/** 本机日历那一天 0 点的 Unix 秒。 */
+export function dayStartSec(date: string): number {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number]
+  return Math.floor(new Date(y, m - 1, d).getTime() / 1000)
+}
+
+/** 横轴:默认 9–24 点;有更早的段就包住(按整点,夹在 0–24)。回 [起, 止] 的 Unix 秒。 */
+export function timelineRange(segments: readonly { start: number, end: number }[], date: string): [number, number] {
+  const base = dayStartSec(date)
+  let from = 9
+  let to = 24
+  for (const seg of segments) {
+    from = Math.min(from, Math.max(0, Math.floor((seg.start - base) / 3600)))
+    to = Math.max(to, Math.min(24, Math.ceil((seg.end - base) / 3600)))
+  }
+  return [base + from * 3600, base + to * 3600]
+}
+
+/**
+ * 派活段 → 时间带上的一段。起点:有开工证据取开工(本机观察到的),没有取派出;
+ * 终点:交回 / 收场;还没收场就画到 nowSec(详情里写着它此刻的状态)。
+ */
+export function runToSegment(run: RunSegment, tasks: readonly TaskView[], projectName: (id: string | undefined) => string, nowSec: number): BandSegment | undefined {
+  const start = Math.floor(Date.parse(run.execution_started_observed_at ?? run.started_at) / 1000)
+  if (!Number.isFinite(start)) return undefined
+  const finished = run.execution_finished_observed_at ?? run.finished_at
+  const endAt = finished === undefined ? nowSec : Math.floor(Date.parse(finished) / 1000)
+  const task = tasks.find(one => one.id === run.task_id)
+  const source = (run.source === 'unknown' && run.agent !== undefined ? run.agent : run.source).toLowerCase()
+  return {
+    key: `run:${run.task_id}:${run.session_id ?? run.started_at}`,
+    source,
+    ...(run.session_id === undefined ? {} : { session_id: run.session_id }),
+    project: projectName(task?.project_id),
+    start,
+    end: Number.isFinite(endAt) ? Math.max(endAt, start) : start,
+    ongoing: finished === undefined,
+    ...(task === undefined ? {} : { activity: task.title }),
+    dispatched: true,
+    task_id: run.task_id,
+    run_status: run.status,
+  }
+}
+
+/** 台账段 + 派活段:同一条会话两边都有时只留派活那一段(不重复算时长),按开始时刻排。 */
+export function mergeSegments(ledger: readonly BandSegment[], runs: readonly BandSegment[]): BandSegment[] {
+  const runSessions = new Set(runs.map(one => one.session_id).filter((id): id is string => id !== undefined))
+  return [...ledger.filter(one => one.session_id === undefined || !runSessions.has(one.session_id)), ...runs]
+    .sort((a, b) => a.start - b.start)
+}
+
+/** 在办 = 已经排上、还没收场(待排的选题池、完成、取消都不算)。 */
+const IN_HAND: readonly TaskView['status'][] = ['todo', 'doing', 'confirm', 'blocked']
+
+/**
+ * 按项目分行:只取开始在这一天的段;空的项目行不画。今天才列在办任务。
+ * 行的顺序:当天最早有动静的在上。
+ */
+export function timelineRows(input: {
+  date: string
+  isToday: boolean
+  segments: readonly BandSegment[]
+  tasks: readonly TaskView[]
+  projectName: (id: string | undefined) => string
+}): TimelineRow[] {
+  const base = dayStartSec(input.date)
+  const rows = new Map<string, TimelineRow>()
+  for (const seg of input.segments) {
+    if (seg.start < base || seg.start >= base + 86400) continue
+    const name = seg.project.trim() === '' ? '未归类' : seg.project
+    const row = rows.get(name) ?? { project: name, segments: [], tasks: [] }
+    rows.set(name, row)
+    row.segments.push(seg)
+  }
+  if (input.isToday) {
+    for (const task of input.tasks) {
+      if (!IN_HAND.includes(task.status) || task.project_id === undefined) continue
+      const row = rows.get(input.projectName(task.project_id))
+      if (row === undefined) continue
+      row.tasks.push({ id: task.id, title: task.title, progress: task.stage ?? task.feature_stage ?? STATUS_TITLES[task.status] })
+    }
+  }
+  return [...rows.values()]
+    .map(row => ({ ...row, segments: [...row.segments].sort((a, b) => a.start - b.start) }))
+    .sort((a, b) => (a.segments[0]?.start ?? 0) - (b.segments[0]?.start ?? 0) || a.project.localeCompare(b.project))
+}
+
+export interface NowCell {
+  source: string
+  /** 状态那几个字:在做的事 + 几分钟 / 在跑 / 在等你(选) / 空闲 / 未接入。 */
+  text: string
+  /** 在等你(红点)。 */
+  waiting: boolean
+  /** 「等你确认」那一堆里那一张的键(那条会话在堆里才有):红点点开摊这一张。 */
+  askKey?: string
+}
+
+const ASK_VERB: Readonly<Record<NonNullable<SessionView['ask']>['kind'], string>> = { choose: '选', approve: '批', do: '做', review: '看' }
+
+/** 停着在等他(要他答 / 批);额度见底、出错那两种停着不算。 */
+function waitsOnHim(session: SessionView): boolean {
+  return session.status === 'waiting' && session.wait_reason !== 'quota' && session.wait_reason !== 'error'
+}
+
+function rankOf(session: SessionView): number {
+  if (waitsOnHim(session)) return 0
+  if (session.status === 'running') return 1
+  if (session.status === 'waiting') return 2
+  if (session.status === 'error') return 3
+  if (session.status === 'done') return 4
+  return 5
+}
+
+/** 在做的事截到一眼看完。 */
+function clipLine(line: string, max = 12): string {
+  const chars = [...line.trim()]
+  return chars.length <= max ? chars.join('') : `${chars.slice(0, max).join('')}…`
+}
+
+/**
+ * 「现在」一行:每家挑最要紧的那条会话(在等你 > 在干活 > 其余),工作台自检起的会话不算他的;
+ * 窗口型来源写「未接入」。`pileKeys` = 「等你确认」那一堆此刻的键(waitingOf(state).items[].key)。
+ */
+export function nowCells(sessions: readonly SessionView[], pileKeys: ReadonlySet<string>): NowCell[] {
+  const his = sessions.filter(isHisSession)
+  const cells: NowCell[] = TIMELINE_SOURCES.map((source) => {
+    const pick = his.filter(one => one.agent === source).sort((a, b) => rankOf(a) - rankOf(b) || a.elapsed_sec - b.elapsed_sec)[0]
+    if (pick === undefined) return { source, text: TIMELINE_COPY.idle, waiting: false }
+    if (waitsOnHim(pick)) {
+      const verb = pick.ask !== undefined ? ASK_VERB[pick.ask.kind] : pick.wait_reason === 'approval' ? '批' : ''
+      const key = sessionJobId(pick.agent, pick.session_id)
+      return { source, text: `在等你${verb}`, waiting: true, ...(pileKeys.has(key) ? { askKey: key } : {}) }
+    }
+    if (pick.status === 'running') {
+      const minutes = Math.max(1, Math.round(pick.elapsed_sec / 60))
+      const what = pick.activity?.line?.trim() ?? ''
+      return { source, text: `${what === '' ? '在跑' : clipLine(what)} ${minutes}分钟`, waiting: false }
+    }
+    if (pick.status === 'waiting') return { source, text: pick.wait_reason === 'quota' ? '额度不足' : '出错了', waiting: false }
+    if (pick.status === 'error') return { source, text: '出错了', waiting: false }
+    if (pick.status === 'done') return { source, text: '做完了', waiting: false }
+    return { source, text: TIMELINE_COPY.idle, waiting: false }
+  })
+  return [...cells, ...TIMELINE_WINDOW_SOURCES.map(source => ({ source, text: TIMELINE_COPY.unwired, waiting: false }))]
+}
+
+/** 派活段此刻的状态,详情里那一句。 */
+export const RUN_STATUS_WORDS: Readonly<Record<RunSegment['status'], string>> = {
+  dispatched: '派出了,还没开工', running: '在跑', paused: '停下了', done: '做完交回', failed: '没做成', unknown: '失联(太久没动静)',
+}
+
+/** 秒 → 「HH:MM」(本机)。 */
+export function clockOf(sec: number): string {
+  const at = new Date(sec * 1000)
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+}

@@ -28,7 +28,14 @@ export const PIPELINE_COPY = {
   newTopicSubmit: '建好这条选题',
   newTopicCancel: '先不建',
   newTopicPlaceholder: '你下一条想做什么内容?',
-  accountLater: '稍后选择',
+  /** 卡上那枚账号标:没归账号、或归的那个号已经不在了(账号文件夹删了)。 */
+  accountNone: '未选账号',
+  /** 弹层顶上那一栏(可见的字 + 读屏名)。 */
+  accountLabel: '账号',
+  accountPick: '这条选题记在哪个账号',
+  accountFailed: '账号没改成,再选一次试试',
+  /** 一个账号都还没有时,新选题表单里账号那一栏照实说。 */
+  noAccounts: '还没有账号',
   empty: '还没有选题,点「＋ 新选题」开始。',
   columnEmpty: '这一段空着',
   todayNone: '今天没有要发的',

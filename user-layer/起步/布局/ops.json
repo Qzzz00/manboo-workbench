@@ -13,28 +13,22 @@
     "todo": "选题池"
   },
   "portrait": [
-    { "id": "pipeline", "order": 0, "basis_pct": 44, "row": 0 },
-    { "id": "review", "order": 1, "basis_pct": 30, "row": 1, "width_pct": 60 },
-    { "id": "publish", "order": 2, "basis_pct": 30, "row": 1, "width_pct": 40 },
-    { "id": "notes", "order": 3, "basis_pct": 26, "row": 2, "width_pct": 40 },
-    { "id": "files", "order": 4, "basis_pct": 26, "row": 2, "width_pct": 60 },
-    { "id": "slot", "order": 5, "basis_pct": 30, "row": 3, "hidden": true },
-    { "id": "projects", "order": 6, "basis_pct": 20, "row": 3, "hidden": true },
-    { "id": "today", "order": 7, "basis_pct": 8, "row": 3, "hidden": true },
-    { "id": "usage", "order": 8, "basis_pct": 22, "row": 3, "width_pct": 25, "hidden": true },
-    { "id": "quota", "order": 9, "basis_pct": 12, "row": 3, "width_pct": 25, "hidden": true }
+    { "id": "pipeline", "order": 0, "basis_pct": 48, "row": 0 },
+    { "id": "review", "order": 1, "basis_pct": 28, "row": 1 },
+    { "id": "files", "order": 2, "basis_pct": 24, "row": 2 },
+    { "id": "slot", "order": 3, "basis_pct": 30, "row": 3, "hidden": true },
+    { "id": "projects", "order": 4, "basis_pct": 20, "row": 3, "hidden": true },
+    { "id": "usage", "order": 5, "basis_pct": 22, "row": 3, "width_pct": 25, "hidden": true },
+    { "id": "quota", "order": 6, "basis_pct": 12, "row": 3, "width_pct": 25, "hidden": true }
   ],
   "landscape": [
     { "id": "slot", "order": 0, "basis_pct": 70, "row": 0, "col": 0, "width_pct": 64 },
     { "id": "pipeline", "order": 1, "basis_pct": 70, "row": 0, "col": 0, "width_pct": 64, "region": "stage" },
     { "id": "projects", "order": 2, "basis_pct": 70, "row": 0, "col": 1, "width_pct": 36, "side_pct": 22, "hidden": true },
-    { "id": "review", "order": 3, "basis_pct": 26, "row": 0, "col": 1, "width_pct": 36, "region": "side", "side_pct": 58 },
-    { "id": "publish", "order": 4, "basis_pct": 26, "row": 0, "col": 1, "width_pct": 36, "region": "side", "side_pct": 42 },
-    { "id": "today", "order": 5, "basis_pct": 26, "row": 0, "col": 1, "width_pct": 36, "region": "side", "side_pct": 26, "hidden": true },
-    { "id": "notes", "order": 6, "basis_pct": 26, "row": 1, "width_pct": 40, "region": "deck" },
-    { "id": "files", "order": 7, "basis_pct": 26, "row": 1, "width_pct": 60, "region": "deck" },
-    { "id": "usage", "order": 8, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true },
-    { "id": "quota", "order": 9, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true }
+    { "id": "review", "order": 3, "basis_pct": 26, "row": 0, "col": 1, "width_pct": 36, "region": "side", "side_pct": 100 },
+    { "id": "files", "order": 4, "basis_pct": 26, "row": 1, "width_pct": 60, "region": "deck" },
+    { "id": "usage", "order": 5, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true },
+    { "id": "quota", "order": 6, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true }
   ],
   "apps": [
     { "kind": "native", "key": "codex", "label": "ChatGPT", "app_name": "ChatGPT", "bundle_id": "com.openai.codex" },

@@ -222,7 +222,7 @@ import type { LayoutAskStore } from './layoutAsk.ts'
 import type { LayoutActApplied } from '../layoutActs.ts'
 import { applyLayoutActs, parseLayoutActs } from '../layoutActs.ts'
 import { LAYOUT_DONE_LINE, LAYOUT_MAX_TITLE, isLayoutUndoWord, parseLayoutWords } from '../layoutWords.ts'
-import { templateModuleTitle } from '../templates.ts'
+import { DEFAULT_TEMPLATE_ID, templateModuleTitle } from '../templates.ts'
 import { localDayOf, todayTodosOf } from '../todayTodos.ts'
 import type { XhsService } from './xhsCreator.ts'
 import type { XhsCollectApi } from './xhsCollect.ts'
@@ -6426,9 +6426,14 @@ export async function startWorkbenchServer(
        * 「今天的待办」那一格的模板下;「今天」按电脑本机时钟(`base.now`),手机在别的时区也看同一天。
        * 判据(2026-10-23,分层二刀二):当前模板解析出来的排布里有没有 id 'today' 的模块 ——
        * 不再硬编码 'ops',用户层加的别的模板摆了那一格就有。电脑那一格与手机事项页都读这一份。
+       *
+       * 2026-11-29(自媒体布局第二回合):起步层把「今天的待办」那一格从自媒体排布里撤了,但手机事项页、
+       * 早报的待办行、日结(agentDayReview)都读这一份 —— 判据放宽成「不是缺省模板,或排布里摆了那一格」。
+       * 做产品(缺省模板、不摆那一格)照旧整格缺席,一个字不变。
        */
       ...(template === undefined || tasksState === undefined
-        || ![...template.current().portrait, ...template.current().landscape].some(one => one.id === 'today')
+        || (template.current().id === DEFAULT_TEMPLATE_ID
+          && ![...template.current().portrait, ...template.current().landscape].some(one => one.id === 'today'))
         ? {}
         : { today_todos: todayTodosOf((shownTasks ?? tasksState).tasks, localDayOf(new Date(base.now)), layout?.today_view ?? 'flat') }),
       ...(modulesList === undefined ? {} : { modules: modulesList }),

@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PIPELINE_STYLE } from '../src/client/pipelineStyle.ts'
 import { TOPIC_DECK_STYLE } from '../src/client/topicDeckStyle.ts'
+import { DESK_STYLE } from '../src/client/deskStyle.ts'
 import { MONO_LIGHT, MONO_SCALE } from '../src/client/tokens.ts'
 import { STARTER_LAYOUTS_DIR } from './helpers/starterLayer.ts'
 
@@ -72,6 +73,27 @@ describe('流水线那一格只用做产品那套令牌与反馈', () => {
     ])
     const read = [...body.matchAll(/var\((--[a-z0-9-]+)/g)].map(one => one[1] as string)
     expect(read.length).toBeGreaterThan(10)
+    expect([...new Set(read.filter(name => !allowed.has(name)))]).toEqual([])
+  })
+})
+
+describe('第三回合两格(今日待办 · 目标、AI 工具成本)同样只用做产品那套令牌与反馈', () => {
+  const body = withoutComments(DESK_STYLE)
+  it('没有动画、渐变、滤镜;变形只在组件里给金字塔(样式表里没有 transform:)', () => {
+    expect(body).not.toMatch(/@keyframes|animation|(^|[^-])transform\s*:|filter\s*:|gradient\(/)
+  })
+  it('过渡只有底色 / 字色,不超过 .15s', () => {
+    for (const match of body.matchAll(/transition\s*:\s*([^;}]+)/g)) {
+      for (const part of (match[1] ?? '').split(',')) {
+        const [prop, duration] = part.trim().split(/\s+/)
+        expect(['background-color', 'color'], part).toContain(prop)
+        expect(Number.parseFloat(duration ?? '9'), part).toBeLessThanOrEqual(0.15)
+      }
+    }
+  })
+  it('读的变量全是做产品那套(加「没办成」那一个语义红)', () => {
+    const allowed = new Set([...Object.keys(MONO_LIGHT), ...Object.keys(MONO_SCALE), '--wb-t1', '--wb-t2', '--wb-t3', '--wb-t4', '--wb-t5', '--dsw-alias-state-error-primary'])
+    const read = [...body.matchAll(/var\((--[a-z0-9-]+)/g)].map(one => one[1] as string)
     expect([...new Set(read.filter(name => !allowed.has(name)))]).toEqual([])
   })
 })

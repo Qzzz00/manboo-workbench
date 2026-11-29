@@ -160,10 +160,10 @@ describe('新起步层 · 自媒体横屏', () => {
     expect(within(cols[2]!).getByText('金毛的一天')).toBeInTheDocument()
   })
 
-  it('右侧栏只有数据复盘;底部一排只有素材管理', async () => {
+  it('右侧栏 今日待办 · 目标 / 数据复盘;底部一排 素材管理 / AI 工具成本(第三回合)', async () => {
     await renderLandscape(opsState())
-    expect(regionTitles('.ben-wb__land-side')).toEqual(['数据复盘'])
-    expect(regionTitles('.ben-wb__land-deck')).toEqual(['素材管理'])
+    expect(regionTitles('.ben-wb__land-side')).toEqual(['今日待办 · 目标', '数据复盘'])
+    expect(regionTitles('.ben-wb__land-deck')).toEqual(['素材管理', 'AI 工具成本'])
   })
 
   it('收起的正好是 协作区 / 消耗数据 / 余额(工具条里点得回来,不是删掉)', async () => {
@@ -173,9 +173,11 @@ describe('新起步层 · 自媒体横屏', () => {
     expect(chips.sort()).toEqual(['协作区 展开', '消耗数据 展开', '余额 / 额度 展开'].sort())
   })
 
-  it('发布计划 / 今天的待办 / 随手记 整格不在:既不露着,也不在收起的那一排里', async () => {
+  it('发布计划 / 随手记 整格不在;今天的待办那一格换成了「今日待办 · 目标」', async () => {
     await renderLandscape(opsState())
     const titles = [...document.querySelectorAll('.ben-wb__ttl')].map(node => node.textContent ?? '')
+    expect(titles).toContain('今日待办 · 目标')
+    expect(document.querySelector('.ben-wb__agenda')).not.toBeNull()
     for (const title of ['发布计划', '今天的待办', '随手记']) {
       expect(titles, title).not.toContain(title)
       expect(screen.queryByRole('button', { name: `${title} 展开` }), title).toBeNull()

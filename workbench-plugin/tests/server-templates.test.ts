@@ -110,14 +110,17 @@ describe('模板定义', () => {
    *
    * 2026-11-29 第二回合(维护者用完第一版提的):再减到 内容流水线 / 数据复盘 / 素材管理 三格露着,
    * 协作区、消耗数据、余额收起;发布计划、今天的待办、随手记从排布里撤掉(组件本体不删)。
+   *
+   * 2026-11-29 第三回合:「今天的待办」那一格以「今日待办 · 目标」回来(右栏上半,三档 + 拖动排序 + 周 / 月目标),
+   * 底排多一格「AI 工具成本」(手动记账 + 3D 金字塔)。
    */
-  it('运营横屏:中间大区是内容流水线,右侧栏只有数据复盘,底部只有素材管理', () => {
+  it('运营横屏:中间大区是内容流水线,右侧栏 今日待办 · 目标 / 数据复盘,底部 素材管理 / AI 工具成本', () => {
     const shown = OPS_TEMPLATE.landscape.filter(m => m.hidden !== true)
     expect(shown.filter(m => m.region === 'stage').map(m => m.id)).toEqual(['pipeline'])
     const side = shown.filter(m => m.id === 'projects' || m.region === 'side').map(m => m.id)
     const deck = shown.filter(m => m.region === 'deck').map(m => m.id)
-    expect(side).toEqual(['review'])
-    expect(deck).toEqual(['files'])
+    expect(side).toEqual(['today', 'review'])
+    expect(deck).toEqual(['files', 'aicost'])
     // 窗口槽没删、没收起:中间大区随时切回它,左栏应用栏跟着它在。
     expect(shown.some(m => m.id === 'slot')).toBe(true)
   })
@@ -128,13 +131,23 @@ describe('模板定义', () => {
     }
   })
 
-  it('发布计划、今天的待办、随手记不在运营排布里(横竖都没有,不是收起);组件本体还在,做产品照用', () => {
-    for (const id of ['publish', 'today', 'notes']) {
+  it('发布计划、随手记不在运营排布里(横竖都没有,不是收起);组件本体还在,做产品照用', () => {
+    for (const id of ['publish', 'notes']) {
       expect(OPS_TEMPLATE.landscape.some(m => m.id === id), `横屏 ${id}`).toBe(false)
       expect(OPS_TEMPLATE.portrait.some(m => m.id === id), `竖屏 ${id}`).toBe(false)
       expect(LAYOUT_MODULE_IDS as readonly string[]).toContain(id)
     }
     expect(PRODUCT_TEMPLATE.portrait.some(m => m.id === 'notes')).toBe(true)
+  })
+
+  it('第三回合:today 那一格露着、叫「今日待办 · 目标」;aicost 是新的一格「AI 工具成本」', () => {
+    for (const modules of [OPS_TEMPLATE.landscape, OPS_TEMPLATE.portrait]) {
+      expect(modules.find(m => m.id === 'today')?.hidden, 'today').not.toBe(true)
+      expect(modules.find(m => m.id === 'aicost')?.hidden, 'aicost').not.toBe(true)
+    }
+    expect(templateModuleTitle(OPS_TEMPLATE, 'today')).toBe('今日待办 · 目标')
+    expect(templateModuleTitle(OPS_TEMPLATE, 'aicost')).toBe('AI 工具成本')
+    expect(DEFAULT_MODULE_TITLES.aicost).toBe('AI 工具成本')
   })
 
   it('选题池那一格不在运营排布里了(流水线接替它;不是选题的事项归协作区)', () => {
@@ -146,10 +159,10 @@ describe('模板定义', () => {
     expect(OPS_TEMPLATE.portrait).not.toEqual(PRODUCT_TEMPLATE.portrait)
   })
 
-  it('运营竖屏从上到下:内容流水线 → 数据复盘 → 素材管理(一行一格)', () => {
+  it('运营竖屏从上到下:内容流水线 → 今日待办 · 目标 → 数据复盘 → 素材管理 / AI 工具成本', () => {
     const shown = OPS_TEMPLATE.portrait.filter(m => m.hidden !== true)
-    expect(shown.map(m => m.id)).toEqual(['pipeline', 'review', 'files'])
-    expect(shown.map(m => m.row)).toEqual([0, 1, 2])
+    expect(shown.map(m => m.id)).toEqual(['pipeline', 'today', 'review', 'files', 'aicost'])
+    expect(shown.map(m => m.row)).toEqual([0, 1, 2, 3, 3])
   })
 
   it('运营竖屏里窗口槽、协作区、消耗数据与余额都是收起(不是删掉)', () => {
@@ -158,7 +171,7 @@ describe('模板定义', () => {
     }
   })
 
-  it('竖屏三行的高度和是 100(同做产品那一份的口径)', () => {
+  it('竖屏露着的那几行高度和是 100(同做产品那一份的口径)', () => {
     const shown = OPS_TEMPLATE.portrait.filter(m => m.hidden !== true)
     // 一行有多高 = 这一行里最高的那一列。`col` 缺席的模块各占一列(protocol.LayoutModule),
     // 同列的按 basis_pct 竖着叠起来。
@@ -170,7 +183,8 @@ describe('模板定义', () => {
       })
       return Math.max(...byCol.values())
     }
-    expect(rowHeight(0) + rowHeight(1) + rowHeight(2)).toBe(100)
+    const rows = [...new Set(shown.map(m => m.row ?? 0))]
+    expect(rows.reduce((sum, row) => sum + rowHeight(row), 0)).toBe(100)
   })
 
   it('做产品模板的竖屏一个字没变', () => {

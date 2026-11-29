@@ -127,9 +127,15 @@ describe('/state.today_todos', () => {
    * 2026-11-29 自媒体布局第二回合:起步层把「今天的待办」那一格从排布里撤了(维护者:组件本体不删,手机端照用)。
    * 手机事项页、早报、日结都读 `/state.today_todos` —— 不能因为电脑上不摆那一格就跟着没了(日结在不可改清单里)。
    */
-  it('★ 自媒体模板排布里不摆那一格(现在的起步层)也照样有:手机事项页、早报、日结都读它', async () => {
-    expect(ids([...CURRENT_OPS_TEMPLATE.portrait, ...CURRENT_OPS_TEMPLATE.landscape])).not.toContain('today')
-    const { url, tasks } = await serve('ops', undefined, CURRENT_OPS_TEMPLATE)
+  it('★ 自媒体模板排布里不摆那一格也照样有:手机事项页、早报、日结都读它', async () => {
+    // 第三回合 today 那一格以「今日待办 · 目标」回来了;这里拿掉它再起服务,守的仍是「不摆也给」。
+    const withoutToday = {
+      ...CURRENT_OPS_TEMPLATE,
+      portrait: CURRENT_OPS_TEMPLATE.portrait.filter(one => one.id !== 'today'),
+      landscape: CURRENT_OPS_TEMPLATE.landscape.filter(one => one.id !== 'today'),
+    }
+    expect(ids([...withoutToday.portrait, ...withoutToday.landscape])).not.toContain('today')
+    const { url, tasks } = await serve('ops', undefined, withoutToday)
     const today = localDayOf(new Date(NOW_SEC * 1000))
     await tasks.create({ title: '回三条评论', due: today })
     expect((await state(url)).today_todos?.items.map(one => one.title)).toEqual(['回三条评论'])

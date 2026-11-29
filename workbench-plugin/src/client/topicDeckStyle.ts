@@ -43,6 +43,12 @@ export const TOPIC_DECK_STYLE = `
   font: inherit; font-size: var(--wb-t5);
 }
 .ben-wb__deck-said { margin: 0; color: var(--dsw-alias-label-secondary); font-size: var(--wb-t5); line-height: 1.5; }
+/* 没办成的那一句(2026-11-29 真机:小灰字没人看见)照做产品 monoStyle「外层几处没办成的那一句」:
+   左 2px 语义红线、soft 底、语义红字,字号提一档、加粗。送到了的那一句仍是上面那行安静的小字。 */
+.ben-wb__deck-said[data-tone="failed"] {
+  padding: 7px 10px; border-left: 2px solid var(--dsw-alias-state-error-primary); background: var(--wb-soft);
+  color: var(--dsw-alias-state-error-primary); font-size: var(--wb-t3); font-weight: 600;
+}
 
 /* 七个页签横着排,窄格里可以横滚 —— 一个都不许因为放不下而消失。 */
 .ben-wb__deck-tabs { display: flex; gap: 3px; overflow-x: auto; padding-bottom: 2px; }

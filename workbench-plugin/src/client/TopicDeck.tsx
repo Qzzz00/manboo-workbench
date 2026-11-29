@@ -70,8 +70,12 @@ export function TopicDeck({
   const [reviews, setReviews] = useState<readonly TopicReviewEntry[]>([])
   /** 正文输入框里此刻的字。`undefined` = 还没进编辑(显示盘上那一份)。 */
   const [draft, setDraft] = useState<string | undefined>(undefined)
-  /** 服务端最后说的那句话。**原样显示,不美化**。 */
-  const [said, setSaid] = useState<string | null>(null)
+  /**
+   * 服务端最后说的那句话。**原样显示,不美化**。
+   * 没办成的那几句(没送进去、读不到、出错)标 `failed`:画成做产品「没办成」那一句的醒目样子、读屏按告警念 ——
+   * 2026-11-29 真机:原来是一行小灰字,她点了好几次「推进」都没注意到它说的是没送进去。
+   */
+  const [said, setSaid] = useState<{ text: string, failed: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   /** 「让事务官推进」时额外补的一句(可空)。 */
   const [note, setNote] = useState('')
@@ -89,13 +93,13 @@ export function TopicDeck({
         body: JSON.stringify({ name }),
       })
       const body = await res.json() as { docs?: TopicDocView[], reviews?: TopicReviewEntry[], error?: string }
-      if (!res.ok) { setSaid(body.error ?? '读不到这条选题的产物'); return }
+      if (!res.ok) { setSaid({ text: body.error ?? '读不到这条选题的产物', failed: true }); return }
       setDocs(body.docs ?? [])
       setReviews(body.reviews ?? [])
     }
     catch (error) {
       // 读不到就**不画产物那一块**(维持 undefined),不画七个空页签假装都还没做。
-      setSaid(error instanceof Error ? error.message : '读不到这条选题的产物')
+      setSaid({ text: error instanceof Error ? error.message : '读不到这条选题的产物', failed: true })
     }
   }, [baseUrl, fetchImpl, name])
 
@@ -125,11 +129,11 @@ export function TopicDeck({
         body: JSON.stringify(body),
       })
       const parsed = await res.json() as Record<string, unknown>
-      if (!res.ok) { setSaid(typeof parsed.error === 'string' ? parsed.error : '没办成'); return undefined }
+      if (!res.ok) { setSaid({ text: typeof parsed.error === 'string' ? parsed.error : '没办成', failed: true }); return undefined }
       return parsed
     }
     catch (error) {
-      setSaid(error instanceof Error ? error.message : '没办成')
+      setSaid({ text: error instanceof Error ? error.message : '没办成', failed: true })
       return undefined
     }
     finally { setBusy(false) }
@@ -148,8 +152,8 @@ export function TopicDeck({
       setNote('')
       // 送没送成都要说出来:一颗"点了像是成了"的按钮比没有按钮更坏(D13)。
       setSaid(done.sent === true
-        ? `交给事务官了${done.standin === true ? '(GPT / 豆包 这次派不出去,它自己顶着做)' : ''}`
-        : `没送进去:${typeof done.note === 'string' ? done.note : '会话那头不在'}`)
+        ? { text: `交给事务官了${done.standin === true ? '(GPT / 豆包 这次派不出去,它自己顶着做)' : ''}`, failed: false }
+        : { text: `没送进去:${typeof done.note === 'string' ? done.note : '会话那头不在'}`, failed: true })
       await reload()
     })()
   }
@@ -161,7 +165,7 @@ export function TopicDeck({
       const done = await post('/topic/doc/save', { name, tab, text: draft })
       if (done === undefined) return
       setDraft(undefined)
-      setSaid(typeof done.diff_note === 'string' ? done.diff_note : '存好了')
+      setSaid({ text: typeof done.diff_note === 'string' ? done.diff_note : '存好了', failed: false })
       await reload()
     })()
   }
@@ -180,8 +184,10 @@ export function TopicDeck({
       if (done === undefined) return
       if (action === 'revise') { setRevising(false); setReviseText('') }
       setSaid(action === 'revise'
-        ? (done.sent === true ? '打回去了,它这就改' : `记下了,但话没送进去:${typeof done.note === 'string' ? done.note : '会话那头不在'}`)
-        : `记下了:${TOPIC_REVIEW_ACTION_TITLES[action]}`)
+        ? (done.sent === true
+            ? { text: '打回去了,它这就改', failed: false }
+            : { text: `记下了,但话没送进去:${typeof done.note === 'string' ? done.note : '会话那头不在'}`, failed: true })
+        : { text: `记下了:${TOPIC_REVIEW_ACTION_TITLES[action]}`, failed: false })
       await reload()
     })()
   }
@@ -250,7 +256,11 @@ export function TopicDeck({
         onChange={event => setNote(event.target.value)}
       />
 
-      {said !== null && <p className="ben-wb__deck-said" role="status">{said}</p>}
+      {said !== null && (
+        <p className="ben-wb__deck-said" role={said.failed ? 'alert' : 'status'} {...(said.failed ? { 'data-tone': 'failed' } : {})}>
+          {said.text}
+        </p>
+      )}
 
       {/* ── 产物页签 ──
           七个一直都在,这一态那几个排在前面。读不到时整块不画(不摆七个空壳)。 */}

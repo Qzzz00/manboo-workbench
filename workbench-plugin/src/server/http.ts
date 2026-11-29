@@ -10604,7 +10604,23 @@ export async function startWorkbenchServer(
         ...(preferences.length === 0 ? {} : { preferences }),
       })
 
-      const failed = await sayToButler(text)
+      /**
+       * 手工「新建选题」建的卡没有事务官会话(2026-11-29 真机,Kimi 诊断:这颗按钮对它们**永远办不成** ——
+       * 点了有 run 痕,回的却是「话说不进去」)。这时照 `startButlerOnItem` 那套现成做法当场开一条:
+       * 组好的推进话当第一条消息,挂 conversation + links、挪进行中、广播一拍;开不成就如实回那一句。
+       * 话已经在第一条消息里说了,不再 say 一遍。只动这一条路由 —— `/feature/run` 那边不在这次范围内。
+       * 挪进行中对流水线卡面没有副作用(流水线按段落列、卡上不写状态;见 client-pipeline-module 那一条)。
+       */
+      let failed: string | undefined
+      if (task.conversation === undefined) {
+        if (butlerSession === undefined) failed = '会话通道没接上,这句话说不进去'
+        else {
+          // 开不成时 startButlerOnItem 会在卡上记「会话未开」;回给指挥台的是整句话。
+          const opened = await startButlerOnItem(itemId, text)
+          failed = opened.ok ? undefined : '事务官的会话没开成,话说不进去'
+        }
+      }
+      else failed = await sayToButler(text)
       // 交出去这件事照样留痕(送没送成都记):卡上的「排队 / 在做」靠这一行算,
       // 而"她点过这颗按钮"本身就是这条选题上发生过的事。
       const logged = await appendTopicReview(dir, {

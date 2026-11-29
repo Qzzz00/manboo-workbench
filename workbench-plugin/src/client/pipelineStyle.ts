@@ -8,6 +8,7 @@
  *
  * 维护者:「按做产品的方式来设计交互，点击按钮要非常流畅, 感觉不到卡顿」。所以这里只读 Mono 那一套令牌
  * (`tokens.ts` 的色板与尺寸刻度、`style.ts` 的字号阶),不读材质层 / 点缀色那几层间接变量;
+ * 唯一的例外是「没办成」那一句,照做产品用宿主那个语义红(monoStyle 外层那一组,10-21 拍板语义色保留);
  * 没有动画、变形、渐变、外发光;悬停只换底色 / 字色,.12s(同 `uiStyle.ts` 的 `wb-ui-btn`)。
  * - 切换条照做产品的页签(`monoStyle.ts` 的 `.ben-wb__viewswitch`):灰字,选中那一个黑字加粗、下面一条发丝线;
  * - 卡片照做产品的「软底块」:`--wb-soft` 底、无描边,悬停换 `--wb-field`(同设置里的跳转键);
@@ -68,7 +69,11 @@ export const PIPELINE_STYLE = `
 .ben-wb__pipeline-deck { min-width: min(880px, 80vw); max-height: 72vh; overflow: auto; }
 .ben-wb__pipeline-account { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; font-size: var(--wb-t3); color: var(--wb-sub); }
 .ben-wb .ben-wb__pipeline-account .wb-ui-field { width: auto; min-width: 160px; }
-.ben-wb__pipeline-account-err { margin: 0; color: var(--wb-ink); font-weight: 600; }
+/* 「账号没改成」照做产品「没办成」那一句(monoStyle 外层那一组):左 2px 语义红线、soft 底、语义红字。 */
+.ben-wb .ben-wb__pipeline-account-err {
+  margin: 0; padding: 7px 10px; border-left: 2px solid var(--dsw-alias-state-error-primary); background: var(--wb-soft);
+  color: var(--dsw-alias-state-error-primary); font-size: var(--wb-t3);
+}
 
 /* 弹层里指挥台整段被裁掉(2026-11-29 真机):card--fill 与 topics-scroll 那套
    「flex:1 + min-height:0 + overflow:hidden」是为看板格(高度有界)写的;

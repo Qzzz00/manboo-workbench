@@ -456,6 +456,7 @@ describe('验收 6(spec §9.6):「全部暂停」静态证据', () => {
     // 同日 widgets(组件条)退休,底部换成并排的 notes(随手记)/ files(系统文件夹)。
     // 这条断言的本意是"butler 不在里面",下面那行才是本意本身——这行只是顺带把当前
     // 清单钉住,清单变了就照实更新。2026-11-28 自媒体布局重建加了 pipeline(内容流水线)。
+    // 2026-11-29 第二回合只改了运营模板的排布(publish / today / notes 撤出排布,模块本身还在),清单照旧。
     expect(MODULE_IDS).toEqual(['projects', 'slot', 'usage', 'quota', 'notes', 'files', 'todo', 'publish', 'review', 'today', 'pipeline'])
     expect(MODULE_IDS as readonly string[]).not.toContain('butler')
     expect(FIXED_MODULES).toEqual(['foot', 'butler'])

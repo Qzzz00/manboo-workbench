@@ -320,7 +320,8 @@ export function nowCells(
       if (pick.status === 'error' && pick.reason !== 'interrupted') return { source, text: '出错了', waiting: false }
       if (pick.status === 'done' || pick.status === 'error') return { source, text: TIMELINE_COPY.idle, waiting: false }
     }
-    if (reported !== undefined && (reported.state === 'done' || reported.state === 'idle')) return { source, text: TIMELINE_COPY.idle, waiting: false, external: true }
+    // 失联的空闲不算空闲(2026-11-30 第五回合补充:Mac 侧探测哪一态都保活,三分钟没新心跳 = App 关了 / 读不到)。
+    if (reported !== undefined && !reported.stale && (reported.state === 'done' || reported.state === 'idle')) return { source, text: TIMELINE_COPY.idle, waiting: false, external: true }
     if (reported !== undefined && reported.stale) return { source, text: TIMELINE_COPY.unread, waiting: false, external: true, tip: TIMELINE_COPY.staleTip }
     if (agents !== undefined && (counted === undefined || !counted.connected)) return { source, text: TIMELINE_COPY.unread, waiting: false, tip: TIMELINE_COPY.unreadTip }
     return { source, text: TIMELINE_COPY.idle, waiting: false }

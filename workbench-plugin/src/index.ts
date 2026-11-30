@@ -227,6 +227,7 @@ import { createNotesService, defaultNotesFile } from './server/notes.ts'
 import { createDeskService, defaultDeskFile } from './server/opsDesk.ts'
 import { createActivityLedger } from './server/activityLedger.ts'
 import { createCodexRolloutClaims, startCodexHistoryFeed, type CodexHistoryFeed } from './server/codexHistoryFeed.ts'
+import { CLAUDE_DESKTOP_BUNDLE, CLAUDE_WATCH_PROJECT, createClaudeMacWatch, type ClaudeMacWatch } from './server/claudeMacWatch.ts'
 import { createHighlightService } from './server/highlight.ts'
 import { createDshSessionFeed, type DshEventLike, type DshSessionFeed } from './server/dshSessionFeed.ts'
 import { createButlerLifecycle } from './server/butlerLifecycle.ts'
@@ -334,6 +335,8 @@ let stopClaudeUsageWatch: (() => void) | undefined
 let codexSessionFeed: CodexSessionFeed | undefined
 /** Codex 新数据源(thread_history_<N>.sqlite;2026-11-30 第五回合 ①)。 */
 let codexHistoryFeed: CodexHistoryFeed | undefined
+/** Claude 心跳的 Mac 侧探测(2026-11-30 第五回合补充):读 Claude 桌面 App 的窗口状态,代它报心跳。 */
+let claudeMacWatch: ClaudeMacWatch | undefined
 let kimiSessionFeed: KimiSessionFeed | undefined
 let dshSessionFeed: DshSessionFeed | undefined
 /** Agent 登记表那个跑腿的(2026-09-25,卡 Q)。卸载插件时要停掉它的节拍。 */
@@ -3802,6 +3805,24 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     log: line => console.log(line),
   })
   const discovery = agentDiscovery
+  /*
+   * Claude 心跳改由 Mac 侧探测代发(2026-11-30 第五回合补充):借同一只「读窗口的手」(壳 `agent_read`,辅助功能只读)
+   * 每 20 秒看一眼 Claude 桌面 App,只认「停止」键与批准键,不读、不送任何会话内容;报进去就是 /activity/external
+   * 背后同一个台账函数(进程内,不出网)。壳没连上 / App 没开 → 不报,3 分钟后「现在」一行如实「读不到」。
+   */
+  claudeMacWatch?.stop()
+  claudeMacWatch = createClaudeMacWatch({
+    read: async () => {
+      if (!helper.connected()) return undefined
+      return parseRead(await helper.request({ op: 'agent_read', bundle_id: CLAUDE_DESKTOP_BUNDLE }, 6000))
+    },
+    report: ({ state, activity: text }) => {
+      activity.external({ source: 'claude', state, activity: text, project: CLAUDE_WATCH_PROJECT }, Math.floor(Date.now() / 1000))
+      pushSnapshot()
+    },
+    log: line => console.log(line),
+  })
+  claudeMacWatch.start()
   /**
    * 额度要覆盖派活名单里的每一家(卡 O):Manus、Muse 的额度只在它们自己的窗口上,壳 `read_texts` 只回命中的那一小段。
    * 读是后台的、按 10 分钟节流(挂在 /state 上泵;派活确认前按 1 分钟),设置里「重新查一遍」时现读一次。
@@ -5224,6 +5245,8 @@ export async function dispose(): Promise<void> {
   codexSessionFeed?.stop()
   codexHistoryFeed?.stop()
   codexHistoryFeed = undefined
+  claudeMacWatch?.stop()
+  claudeMacWatch = undefined
   kimiSessionFeed?.stop()
   codexSessionFeed = undefined
   // DSH 的 feed 没有定时器,不用 stop;只把引用放掉,/butler/item/:id/turns 随之回 404。

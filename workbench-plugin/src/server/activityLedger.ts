@@ -43,10 +43,8 @@ export const ACTIVITY_SESSION_SOURCES: readonly string[] = ['claude', 'codex', '
 export const ACTIVITY_EXTERNAL_SOURCES = ['claude'] as const
 /** 外部自报的四态。 */
 export const ACTIVITY_EXTERNAL_STATES = ['working', 'waiting', 'done', 'idle'] as const
-/** 在干活却这么久(秒)没新心跳 → 失联(读不到),那段画到最后一跳。 */
+/** 这么久(秒)没新心跳 → 失联(读不到;哪一态都算,2026-11-30 第五回合补充),在干活那段画到最后一跳。 */
 export const ACTIVITY_EXTERNAL_STALE_SEC = 3 * 60
-/** 停着等人超过这么久(秒)→ 也算失联(那边多半已经关了,红点不该一直亮着)。 */
-export const ACTIVITY_EXTERNAL_WAIT_MAX_SEC = 12 * 3600
 
 function tracked(record: SessionRecord): boolean {
   return ACTIVITY_SESSION_SOURCES.includes(record.agent) && isHisSession(record)
@@ -65,10 +63,12 @@ interface ExternalEntry {
   day?: string
 }
 
+/**
+ * 失联:**哪一态都按 3 分钟没新心跳算**(2026-11-30 第五回合补充:心跳改由 Mac 侧探测代发,哪一态都 60–90 秒保活一跳,
+ * App 一关才不跳)。第五回合原来「waiting 挂 12 小时、done / idle 不失联」是因为虚拟机里的 Claude 停着就不会再跳,那条作废。
+ */
 function externalStale(entry: ExternalEntry, nowSec: number): boolean {
-  if (entry.state === 'working') return nowSec - entry.at > ACTIVITY_EXTERNAL_STALE_SEC
-  if (entry.state === 'waiting') return nowSec - entry.at > ACTIVITY_EXTERNAL_WAIT_MAX_SEC
-  return false
+  return nowSec - entry.at > ACTIVITY_EXTERNAL_STALE_SEC
 }
 
 export interface ActivitySegment {

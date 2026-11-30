@@ -88,9 +88,11 @@ describe('第八格「收藏网址」', () => {
 })
 
 describe('服务端那一份 asset_files', () => {
-  it('运营模板 + 配了工作目录 → 一条,指向 素材/收藏网址.md', () => {
+  it('运营模板 + 配了工作目录 → 整块缺席(2026-11-30 新契约:收藏网址不再由模板预建,小组件自己管)', () => {
     const view = templateStateView(OPS_TEMPLATE, { butlerCwd: '/Users/example/运营', hasBackup: false })
-    expect(view.asset_files).toEqual({ [OPS_FAVORITES_NAME]: '/Users/example/运营/素材/收藏网址.md' })
+    // 起步层 ops.json 的 files 是空的,asset_files 跟着整块缺席;
+    // 内置素材管理的「收藏网址」按钮不画,用户层那一格用自己的「收藏网址」页签。
+    expect(view.asset_files).toBeUndefined()
     // 七个文件夹那一份不受影响(账号也在 folders 里,所以这里只看素材那七个都在)
     for (const dir of OPS_ASSET_DIRS) expect(view.asset_dirs?.[dir]).toBe(`/Users/example/运营/素材/${dir}`)
   })

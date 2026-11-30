@@ -62,9 +62,9 @@ function fakeFetchImpl(options: { hasHtml?: boolean, generatedAt?: number }) {
 }
 
 describe('图谱显示高度链与展开功能', () => {
-  it('1. 起步层files小组件切换至「整理与图谱」时，不应渲染出内层重复的.ben-wb__mod-handle', async () => {
+  it('1. 起步层files小组件撤掉「整理与图谱」页签(2026-11-30 维护者拍板:自媒体流程用不上 graphify),只留「素材入口 / 收藏网址」', async () => {
     const fetchImpl = fakeFetchImpl({ hasHtml: true })
-    const { container } = render(
+    render(
       <StarterFiles
         box={BOX}
         header={<h2 id="h-files">图谱</h2>}
@@ -76,19 +76,10 @@ describe('图谱显示高度链与展开功能', () => {
       />,
     )
 
-    // 点击切换到「整理与图谱」
-    const tabBtn = screen.getByRole('button', { name: '整理与图谱' })
-    act(() => {
-      tabBtn.click()
-    })
-
-    // 等待 GraphView 渲染出来
-    expect(await screen.findByTitle('项目图谱')).toBeInTheDocument()
-
-    // 检查是否有内层嵌套的重复 handle
-    // 外层 ModuleBox 有 handle (如果不是 noHandle)，但内层不应有
-    const handles = container.querySelectorAll('.ben-wb__mod-handle')
-    expect(handles.length).toBeLessThanOrEqual(1)
+    // 新契约:页签只有这两颗,「整理与图谱」不存在(原来那套的重复 handle 问题随之消失)。
+    expect(screen.getByRole('button', { name: '素材入口' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '收藏网址' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '整理与图谱' })).toBeNull()
   })
 
   it('2. 无论直接使用Builtin还是用户层嵌套，图谱iframe均挂载有.ben-wb__graph-frame并包含展开按钮', async () => {
@@ -149,10 +140,9 @@ describe('图谱显示高度链与展开功能', () => {
     // 本体样式:files 那一格有最小高度 —— 低于它,GraphView 内容(tabs+图体+图注)
     // 会高过外壳被 .ben-wb__mod 的 overflow:hidden 裁掉(独审 S1/S3 截图实证)
     expect(STYLE).toMatch(/\.ben-wb__mod\[data-module-box="files"\]\{[^}]*min-height:\s*\d+px/)
-    // 起步层真文件:cf-advanced 的 min-height:180px 地板撤掉,让位给 flex 收缩链
-    // (180px 地板会让 GraphView 恒定 180px,外壳拖矮时内容比盒子高、图注被裁)
-    expect(starterSource('files')).toContain('.cf-advanced{min-height:0')
-    expect(starterSource('files')).not.toContain('.cf-advanced{min-height:180px')
+    // 2026-11-30 新契约:起步层撤掉「整理与图谱」页签,cf-advanced 整块跟着消失,
+    // 180px 地板那件事不复存在;这里守住的是「别再把它加回来」。
+    expect(starterSource('files')).not.toContain('.cf-advanced')
   })
 
   it('5. 旧高度适配走嵌入槽位协议:本体样式不认识用户层 class,嵌入式节带 data-embed 标记', () => {

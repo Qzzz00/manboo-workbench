@@ -226,8 +226,10 @@ describe('六格都渲染得出来(今天真实形状的 /state 夹具)', () => 
     paintFiles({ fetchImpl: fakeFetch().impl, inbox: inboxOf(2) })
     expect(screen.getByRole('heading', { name: '素材管理' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '素材入口' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '整理与图谱' })).toBeInTheDocument()
-    expect(screen.getByLabelText('搜索待整理文件')).toHaveAttribute('placeholder', '搜索 2 项待整理文件')
+    // 2026-11-30 新契约(维护者另一路完工):「整理与图谱」页签撤掉,换成「收藏网址」页签
+    // (链接经 iPhone 分享流进导入器,小组件自己读),搜索待整理那条随页签一并消失。
+    expect(screen.getByRole('button', { name: '收藏网址' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '整理与图谱' })).not.toBeInTheDocument()
   })
 
   it('发布计划', () => {

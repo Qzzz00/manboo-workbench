@@ -248,8 +248,9 @@ describe('/topic/assets 与 /topic/open', () => {
     const { url, cwd } = await serve()
     await post(url, '/task/create', { title: '露营锅具怎么选', kind: 'topic' })
     writeFileSync(join(cwd, TOPIC_DIR, '露营锅具怎么选', '素材', '开箱.mp4'), '')
-    writeFileSync(join(cwd, '素材', '图片素材', '露营锅具怎么选-封面.png'), '')
-    writeFileSync(join(cwd, '素材', '图片素材', '别人的.png'), '')
+    // 素材库 2026-11-30 起按账号分树(`素材/<账号>/<分类>/`),平的 `素材/图片素材/` 模板不再预建。
+    writeFileSync(join(cwd, '素材', 'Manboo', '图片素材', '露营锅具怎么选-封面.png'), '')
+    writeFileSync(join(cwd, '素材', 'Manboo', '图片素材', '别人的.png'), '')
     const listed = await post(url, '/topic/assets', { names: ['露营锅具怎么选'] })
     expect(listed.status).toBe(200)
     const rows = listed.body.topics as { name: string, files: { name: string }[] }[]

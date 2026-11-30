@@ -226,6 +226,33 @@ describe('「现在」一行', () => {
     })
   })
 
+  /** 第五回合(2026-11-30):Claude 自报在等你 —— 红点点开只看它报的那句,不给答的入口(单向自报,答不了)。 */
+  it('★ Claude 自报在等你:红点点开是它报的那句与如实说明,没有答的入口,也不去「等你确认」', async () => {
+    const { onOpenWaiting } = paint({
+      state: workbenchState({
+        sessions: [],
+        activity_external: [{ source: 'claude', state: 'waiting', activity: '要不要放开局域网免令牌', at: at(17, 59), since: at(17, 59), stale: false }],
+      } as unknown as Partial<WorkbenchState>),
+    })
+    await rows(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Claude 在等你,点开看它报的那句' }))
+    const dialog = screen.getByRole('dialog', { name: 'Claude 在等你' })
+    expect(within(dialog).getByText('要不要放开局域网免令牌')).toBeInTheDocument()
+    expect(within(dialog).getByText(TIMELINE_COPY.reportNote)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('textbox')).toBeNull()
+    expect(onOpenWaiting).not.toHaveBeenCalled()
+  })
+
+  it('★ 外部自报的段与手动补的、自动观察的分得开(data-external + 详情里「外部自报」)', async () => {
+    paint({ days: { '2026-11-29': [...TODAY, ledger({ source: 'claude', project: '回响实验室', start: at(12), end: at(12, 50), activity: '写第五回合', external: true } as Partial<LedgerSegment> & { source: string, project: string, start: number, end: number })] } })
+    const [first] = await rows(2)
+    const seg = within(first as HTMLElement).getByRole('button', { name: /^Claude 12:00–12:50/ })
+    expect(seg).toHaveAttribute('data-external', 'true')
+    expect(seg).toHaveAttribute('data-manual', 'false')
+    fireEvent.click(seg)
+    expect(within(screen.getByRole('dialog')).getByText(TIMELINE_COPY.externalTag)).toBeInTheDocument()
+  })
+
   it('答完(会话不再等你):红点消', async () => {
     paint({ state: workbenchState({ sessions: [session('claude', 's-9', { elapsed_sec: 30 })] } as Partial<WorkbenchState>) })
     await rows(2)

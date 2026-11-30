@@ -152,13 +152,13 @@ describe('「现在」一行', () => {
     expect(cells.find(one => one.source === 'kimi')).toMatchObject({ text: '空闲', waiting: false })
   })
 
-  it('额度见底 / 出错的停着不算「在等你」(没有红点);做完、没会话写空闲或做完了', () => {
+  it('额度见底 / 出错的停着不算「在等你」(没有红点);做完了算空闲(2026-11-30 第五回合:三态口径)', () => {
     const cells = nowCells([
       session('kimi', 'k-1', { status: 'waiting', wait_reason: 'quota' }),
       session('codex', 'c-1', { status: 'error' }),
       session('claude', 's-1', { status: 'done', unread: true }),
     ], new Set())
-    expect(cells.slice(0, 3).map(one => [one.text, one.waiting])).toEqual([['额度不足', false], ['出错了', false], ['做完了', false]])
+    expect(cells.slice(0, 3).map(one => [one.text, one.waiting])).toEqual([['额度不足', false], ['出错了', false], ['空闲', false]])
     expect(nowCells([], new Set()).slice(0, 3).map(one => one.text)).toEqual(['空闲', '空闲', '空闲'])
   })
 

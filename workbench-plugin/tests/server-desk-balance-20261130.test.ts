@@ -77,7 +77,8 @@ describe('迁移:旧记录没有 kind 一律按充值读', () => {
     expect(view.today_order).toEqual(['t-1'])
   })
 
-  it('只读不写:读一遍文件一个字节不变;下一次写才按 version 2 落盘、每笔带上 kind', async () => {
+  // 2026-11-30 第七回合:小账本落盘 version 2 → 3(多 fitness 一档),版本号断言跟着走。
+  it('只读不写:读一遍文件一个字节不变;下一次写才按 version 3 落盘、每笔带上 kind', async () => {
     const file = oldFile()
     const before = readFileSync(file, 'utf8')
     let n = 0
@@ -86,7 +87,7 @@ describe('迁移:旧记录没有 kind 一律按充值读', () => {
     expect(readFileSync(file, 'utf8')).toBe(before)
     await desk.addCost({ kind: 'spend', tool: '其他', amount: 20, at: '2026-11-30' })
     const saved = JSON.parse(readFileSync(file, 'utf8')) as { version: number, cost: { id: string, kind: string }[], goals: { week: string } }
-    expect(saved.version).toBe(2)
+    expect(saved.version).toBe(3)
     expect(saved.cost.map(one => [one.id, one.kind])).toEqual([['n-1', 'spend'], ['c-k', 'topup'], ['c-c', 'topup'], ['c-x', 'topup']])
     expect(saved.goals.week).toBe('本周 3 条')
     expect((await desk.view()).summary).toEqual({ balance: 1045, month: '2026-11', month_topup: 1065, month_spend: 20 })

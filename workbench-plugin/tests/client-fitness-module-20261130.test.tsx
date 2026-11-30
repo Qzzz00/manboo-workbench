@@ -35,13 +35,14 @@ function view(over: Partial<FitnessView> = {}): FitnessView {
   return { records: RECORDS, plan: { ...EMPTY_PLAN }, goals: { week_text: '', month_text: '' }, ...over }
 }
 
-function paint(fitness: FitnessView | undefined = view()) {
+// null = 老服务端没有这一档(传 undefined 会撞上默认值,拿不到「缺席」)。
+function paint(fitness: FitnessView | null = view()) {
   const calls: { url: string, body: Record<string, unknown> }[] = []
   const impl = (async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
     return { ok: true, status: 200, json: async () => ({ ok: true }) } as unknown as Response
   }) as unknown as typeof fetch
-  render(<FitnessModule box={BOX} header={<h3 id="fit">魅力值</h3>} headingId="fit" baseUrl={BASE} fetchImpl={impl} fitness={fitness} now={NOW} />)
+  render(<FitnessModule box={BOX} header={<h3 id="fit">魅力值</h3>} headingId="fit" baseUrl={BASE} fetchImpl={impl} fitness={fitness === null ? undefined : fitness} now={NOW} />)
   return calls
 }
 
@@ -175,7 +176,7 @@ describe('g 流水', () => {
   })
 
   it('老服务端没有这一档(fitness 缺席):当空的画,不报错', () => {
-    paint(undefined)
+    paint(null)
     expect(within(screen.getByRole('group', { name: FITNESS_COPY.streak })).getByText('0')).toBeInTheDocument()
   })
 })

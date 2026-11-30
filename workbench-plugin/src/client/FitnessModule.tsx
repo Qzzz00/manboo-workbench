@@ -184,7 +184,8 @@ export function FitnessModule({ box, header, headingId, baseUrl, fetchImpl, fitn
                 </div>
               )}
 
-          <form className="ben-wb__fit-form" onSubmit={add}>
+          {/* noValidate:时长校验归我们自己的「说一句」(role=alert),原生校验会把提交整段拦下,她什么都看不到。 */}
+          <form className="ben-wb__fit-form" noValidate onSubmit={add}>
             <select className="wb-ui-field wb-ui-select" aria-label={FITNESS_COPY.part} value={chosenPart} onChange={event => setPart(event.target.value as FitnessPart)}>
               {FITNESS_PARTS.map(one => <option key={one} value={one}>{one}</option>)}
             </select>

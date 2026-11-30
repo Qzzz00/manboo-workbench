@@ -478,7 +478,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     /// 这一刻的六个事实。只在这一处从 AppKit 读 —— `refreshDisplayAwake` 与
     /// `applyAwayAwake` / `applySlotApps` 的回包必须是同一份事实,否则设置页显示的就不是系统里的实情。
     private func currentDisplayMoment(terminating: Bool = false) -> DisplayAwakePolicy.Moment {
-        DisplayAwakePolicy.Moment(
+        // 退出这一刻一面旗就够:`holdReason` 见 `terminating` 一律放掉,其余五格读了也不用。
+        // 而退出途中 AppKit 那几件(NSApp / window / NSWorkspace)已经在拆,真去读会
+        // objc_msgSend 到半拆的对象上 —— 2026-11-22 起那几份 .ips 全是这一处的 SIGSEGV。
+        if terminating {
+            return DisplayAwakePolicy.Moment(
+                appActive: false, windowVisible: false, windowMiniaturized: false,
+                terminating: true, awayKeepAwake: awayKeepAwake, slotAppFront: false)
+        }
+        return DisplayAwakePolicy.Moment(
             appActive: NSApp.isActive,
             windowVisible: window?.isVisible ?? false,
             windowMiniaturized: window?.isMiniaturized ?? false,

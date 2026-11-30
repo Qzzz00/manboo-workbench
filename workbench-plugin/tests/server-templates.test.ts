@@ -117,13 +117,14 @@ describe('模板定义', () => {
    * 2026-11-29 第四回合(协作区收编):协作区那一格(projects)换成「项目时间带」、默认展开 —— 横屏在右侧栏顶上,
    * 竖屏在流水线下面一行;旧协作区收进「展开完整协作区」。
    */
-  it('运营横屏:中间大区是内容流水线,右侧栏 项目时间带 / 今日待办 · 目标 / 数据复盘,底部 素材管理 / 账户余额', () => {
+  it('运营横屏:中间大区是内容流水线,右侧栏 项目时间带 / 今日待办 · 目标 / 数据复盘,底部 素材管理 / 账户余额 / 魅力值', () => {
     const shown = OPS_TEMPLATE.landscape.filter(m => m.hidden !== true)
     expect(shown.filter(m => m.region === 'stage').map(m => m.id)).toEqual(['pipeline'])
     const side = shown.filter(m => m.id === 'projects' || m.region === 'side').map(m => m.id)
     const deck = shown.filter(m => m.region === 'deck').map(m => m.id)
     expect(side).toEqual(['projects', 'today', 'review'])
-    expect(deck).toEqual(['files', 'aicost'])
+    // 2026-11-30 第七回合:底部一排多一格「魅力值」(健身打卡),排在账户余额后面。
+    expect(deck).toEqual(['files', 'aicost', 'fitness'])
     // 窗口槽没删、没收起:中间大区随时切回它,左栏应用栏跟着它在。
     expect(shown.some(m => m.id === 'slot')).toBe(true)
   })
@@ -155,6 +156,16 @@ describe('模板定义', () => {
     expect(DEFAULT_MODULE_TITLES.aicost).toBe('账户余额')
   })
 
+  it('第七回合:fitness 是新的一格「魅力值」,横竖都露着;做产品模板里没有它', () => {
+    for (const modules of [OPS_TEMPLATE.landscape, OPS_TEMPLATE.portrait]) {
+      expect(modules.find(m => m.id === 'fitness')?.hidden, 'fitness').not.toBe(true)
+    }
+    expect(templateModuleTitle(OPS_TEMPLATE, 'fitness')).toBe('魅力值')
+    expect(DEFAULT_MODULE_TITLES.fitness).toBe('魅力值')
+    expect(PRODUCT_TEMPLATE.portrait.some(m => m.id === 'fitness')).toBe(false)
+    expect(PRODUCT_TEMPLATE.landscape.some(m => m.id === 'fitness')).toBe(false)
+  })
+
   it('选题池那一格不在运营排布里了(流水线接替它;不是选题的事项归协作区)', () => {
     expect(OPS_TEMPLATE.landscape.some(m => m.id === 'todo')).toBe(false)
     expect(OPS_TEMPLATE.portrait.some(m => m.id === 'todo')).toBe(false)
@@ -164,10 +175,10 @@ describe('模板定义', () => {
     expect(OPS_TEMPLATE.portrait).not.toEqual(PRODUCT_TEMPLATE.portrait)
   })
 
-  it('运营竖屏从上到下:内容流水线 → 项目时间带(第四回合)→ 今日待办 · 目标 → 数据复盘 → 素材管理 / 账户余额', () => {
+  it('运营竖屏从上到下:内容流水线 → 项目时间带(第四回合)→ 今日待办 · 目标 → 数据复盘 → 素材管理 / 账户余额 / 魅力值', () => {
     const shown = OPS_TEMPLATE.portrait.filter(m => m.hidden !== true)
-    expect(shown.map(m => m.id)).toEqual(['pipeline', 'projects', 'today', 'review', 'files', 'aicost'])
-    expect(shown.map(m => m.row)).toEqual([0, 1, 2, 3, 4, 4])
+    expect(shown.map(m => m.id)).toEqual(['pipeline', 'projects', 'today', 'review', 'files', 'aicost', 'fitness'])
+    expect(shown.map(m => m.row)).toEqual([0, 1, 2, 3, 4, 4, 4])
   })
 
   it('运营竖屏里窗口槽、消耗数据与余额都是收起(不是删掉)', () => {

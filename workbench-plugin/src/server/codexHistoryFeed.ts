@@ -81,8 +81,6 @@ export function startCodexHistoryFeed(options: CodexHistoryFeedOptions): CodexHi
   async function readOnce(): Promise<void> {
     const result = read({ codexHome: options.codexHome, nowMs: nowMs() })
     if (!result.ok || stopped) return
-    try { options.onReadable?.() }
-    catch { /* 报不上不连累上报 */ }
     const present = new Set<string>()
     for (const thread of result.threads) {
       present.add(thread.id)
@@ -114,6 +112,9 @@ export function startCodexHistoryFeed(options: CodexHistoryFeedOptions): CodexHi
       if (applied.type !== 'running' || options.claimedByRollout?.(id) === true) continue
       options.applyEvent({ agent: 'codex', session_id: id, project: UNKNOWN_PROJECT, type: 'offline', ts: Math.floor(nowMs() / 1000) })
     }
+    // 读通了报一声放在最后:上面某条会话收尾的 offline 会把整家记成不在线,源本身还读得到,这里立回来。
+    try { options.onReadable?.() }
+    catch { /* 报不上不连累上报 */ }
   }
 
   function refresh(force = false): Promise<void> {

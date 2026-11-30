@@ -458,7 +458,7 @@ describe('验收 6(spec §9.6):「全部暂停」静态证据', () => {
     // 清单钉住,清单变了就照实更新。2026-11-28 自媒体布局重建加了 pipeline(内容流水线)。
     // 2026-11-29 第二回合只改了运营模板的排布(publish / today / notes 撤出排布,模块本身还在),清单照旧。
     // 2026-11-29 第三回合加了 aicost(AI 工具使用成本看板)。
-    expect(MODULE_IDS).toEqual(['projects', 'slot', 'usage', 'quota', 'notes', 'files', 'todo', 'publish', 'review', 'today', 'pipeline', 'aicost'])
+    expect(MODULE_IDS).toEqual(['projects', 'slot', 'usage', 'quota', 'notes', 'files', 'todo', 'publish', 'review', 'today', 'pipeline', 'aicost', 'fitness'])
     expect(MODULE_IDS as readonly string[]).not.toContain('butler')
     expect(FIXED_MODULES).toEqual(['foot', 'butler'])
   })

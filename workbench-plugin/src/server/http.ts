@@ -262,6 +262,7 @@ import type { FeedDigContext } from './feedDig.ts'
 import type { AidjService } from './aidj.ts'
 import type { NotesService } from './notes.ts'
 import type { DeskService } from './opsDesk.ts'
+import { isFitnessMinutes, isFitnessPart, isFitnessWeekCount } from './opsDesk.ts'
 import type { ActivityLedger } from './activityLedger.ts'
 import { ACTIVITY_EXTERNAL_SOURCES, ACTIVITY_EXTERNAL_STATES, ACTIVITY_MANUAL_SOURCES } from './activityLedger.ts'
 import type { GraphifyService } from './graphify.ts'
@@ -561,8 +562,8 @@ import { revisionNoteOf, revisionStyleOfDiff } from './styleHabits.ts'
 import { DEFAULT_COMPOSER_MODE, isTaskAssigneeValue } from '../protocol.ts'
 import type { SessionView as ItemSessionView, TasksState as ItemTasksState } from '../protocol.ts'
 import type { SessionPlaced, SessionProposal } from '../protocol.ts'
-import { DESK_COST_KINDS, DESK_COST_TOOLS, TODAY_VIEWS, TODAY_VIEW_TITLES } from '../protocol.ts'
-import type { DeskCostKind, DeskCostTool } from '../protocol.ts'
+import { DESK_COST_KINDS, DESK_COST_TOOLS, FITNESS_PARTS, FITNESS_WEEKDAYS, TODAY_VIEWS, TODAY_VIEW_TITLES } from '../protocol.ts'
+import type { DeskCostKind, DeskCostTool, FitnessPart, FitnessPlan } from '../protocol.ts'
 import type { TodayViewStyle } from '../protocol.ts'
 import {
   DELEGATE_DEFAULT_TEXT, EXPERIMENT_OFF_LINE, FIRST_USE_SAY, audienceOf, experimentOfUnderstanding, experimentsOf,
@@ -2048,7 +2049,7 @@ export function migrateLayoutModules(modules: readonly LayoutModule[]): LayoutMo
    * 2026-11-28(自媒体布局重建):`pipeline`(内容流水线)同样只有模板写得出来,算进这一串 ——
    * 不然一份只放了流水线的竖排会被当成旧存档,硬塞进项目区 / 消耗数据 / 余额那三格。
    */
-  if (sorted.some(module => ['todo', 'publish', 'review', 'pipeline', 'aicost'].includes(module.id))) {
+  if (sorted.some(module => ['todo', 'publish', 'review', 'pipeline', 'aicost', 'fitness'].includes(module.id))) {
     return sorted.map((module, order) => ({ ...module, order }))
   }
 
@@ -11520,6 +11521,60 @@ export async function startWorkbenchServer(
         const removed = await desk.removeCost(raw.id)
         broadcast({ kind: 'snapshot', state: await composeState() })
         sendJson(res, 200, { ok: removed })
+        return
+      }
+      // 「魅力值」健身打卡(2026-11-30 第七回合)。门禁就是上面那一行 trusted(同 /desk/cost/*,一行没动);
+      // 参数不对 400、一个字不写;删不存在回 ok:false。
+      if (path === '/desk/fitness/add') {
+        if (!isFitnessPart(raw.part)) { sendJson(res, 400, { error: `part 只认 ${FITNESS_PARTS.join(' / ')}` }); return }
+        if (raw.minutes !== undefined && !isFitnessMinutes(raw.minutes)) { sendJson(res, 400, { error: 'minutes 要正整数(分钟,一天以内)' }); return }
+        if (raw.note !== undefined && (typeof raw.note !== 'string' || raw.note.length > 200)) { sendJson(res, 400, { error: 'note 要一句话(200 字以内)' }); return }
+        const at = raw.at === undefined ? localDayOf(new Date()) : raw.at
+        if (typeof at !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(at)) { sendJson(res, 400, { error: 'at 必须是 YYYY-MM-DD' }); return }
+        const record = await desk.addFitness({
+          part: raw.part, at,
+          ...(raw.minutes === undefined ? {} : { minutes: raw.minutes as number }),
+          ...(typeof raw.note === 'string' && raw.note.trim() !== '' ? { note: raw.note.trim() } : {}),
+        })
+        broadcast({ kind: 'snapshot', state: await composeState() })
+        sendJson(res, 200, { ok: true, record })
+        return
+      }
+      if (path === '/desk/fitness/remove') {
+        if (typeof raw.id !== 'string' || raw.id === '') { sendJson(res, 400, { error: 'id 必须是非空字符串' }); return }
+        const removed = await desk.removeFitness(raw.id)
+        broadcast({ kind: 'snapshot', state: await composeState() })
+        sendJson(res, 200, { ok: removed })
+        return
+      }
+      if (path === '/desk/fitness/plan') {
+        const change: Partial<FitnessPlan> = {}
+        for (const day of FITNESS_WEEKDAYS) {
+          const value = raw[day]
+          if (value === undefined) continue
+          if (value !== '' && !isFitnessPart(value)) { sendJson(res, 400, { error: `${day} 只认 ${FITNESS_PARTS.join(' / ')} 或空(休息)` }); return }
+          change[day] = value as FitnessPart | ''
+        }
+        if (Object.keys(change).length === 0) { sendJson(res, 400, { error: `至少给一天(${FITNESS_WEEKDAYS.join(' / ')})` }); return }
+        const plan = await desk.setFitnessPlan(change)
+        broadcast({ kind: 'snapshot', state: await composeState() })
+        sendJson(res, 200, { ok: true, plan })
+        return
+      }
+      if (path === '/desk/fitness/goals') {
+        const { week_count: count, week_text: weekText, month_text: monthText } = raw
+        if (count === undefined && weekText === undefined && monthText === undefined) { sendJson(res, 400, { error: 'week_count / week_text / month_text 至少给一样' }); return }
+        if (count !== undefined && count !== null && !isFitnessWeekCount(count)) { sendJson(res, 400, { error: 'week_count 要正整数(或 null 表示不定了)' }); return }
+        for (const value of [weekText, monthText]) {
+          if (value !== undefined && (typeof value !== 'string' || value.length > 2000)) { sendJson(res, 400, { error: 'week_text / month_text 必须是 2000 字以内的字符串' }); return }
+        }
+        const goals = await desk.setFitnessGoals({
+          ...(count === undefined ? {} : { week_count: count as number | null }),
+          ...(typeof weekText === 'string' ? { week_text: weekText } : {}),
+          ...(typeof monthText === 'string' ? { month_text: monthText } : {}),
+        })
+        broadcast({ kind: 'snapshot', state: await composeState() })
+        sendJson(res, 200, { ok: true, goals })
         return
       }
       if (path === '/desk/order') {

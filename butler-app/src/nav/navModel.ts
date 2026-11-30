@@ -13,7 +13,7 @@
  */
 
 /** 壳里挂着的那几页。`stage` 是首页(舞台);另外的都是它的下一级。 */
-export type Page = 'stage' | 'inbox' | 'news' | 'settings' | 'avatars' | 'reports' | 'history' | 'calls' | 'collab' | 'ledger';
+export type Page = 'stage' | 'inbox' | 'news' | 'settings' | 'avatars' | 'reports' | 'history' | 'calls' | 'collab' | 'ledger' | 'fitness';
 
 /**
  * 「各家最近的对话」那一页的名字(2026-10-03,卡「手机各家最近会话固定入口」)。
@@ -40,6 +40,11 @@ export const PAGE_TITLES: Record<Exclude<Page, 'stage'>, string> = {
    * 手机上记一笔,电脑「账户余额」那一格下一拍就显示。
    */
   ledger: '记账',
+  /**
+   * 健身打卡(2026-11-30,工作台第七回合「魅力值」):首页那一排第八颗进这一页。
+   * 手机上打一次卡,电脑「魅力值」那一格下一拍就显示。
+   */
+  fitness: '健身打卡',
 };
 
 /** 另外两页的名字:对话记录长在舞台页上(StagePage 的 `log`),会议是整屏一页(MeetingPage)。 */

@@ -95,7 +95,8 @@ describe('client/layout.ts:stage 那一格', () => {
 
 describe('读路径补格:模板后来才加的 pipeline 也补', () => {
   it('TEMPLATE_ADDED_MODULE_IDS 含 today、pipeline 与 aicost(第三回合)', () => {
-    expect([...TEMPLATE_ADDED_MODULE_IDS]).toEqual(['today', 'pipeline', 'aicost'])
+    // 2026-11-30 第七回合:魅力值(fitness)同样是模板后来才加的格子,老布局缺它时读路径按模板补。
+    expect([...TEMPLATE_ADDED_MODULE_IDS]).toEqual(['today', 'pipeline', 'aicost', 'fitness'])
   })
 
   it('老布局缺 pipeline、模板有:插在模板里它前一格(窗口槽)后面,带着 region stage', () => {

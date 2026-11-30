@@ -97,6 +97,7 @@ import { TodayModule } from './TodayModule.tsx'
 import { PipelineModule } from './PipelineModule.tsx'
 import { AgendaModule } from './AgendaModule.tsx'
 import { AiCostModule } from './AiCostModule.tsx'
+import { FitnessModule } from './FitnessModule.tsx'
 import { TimelineModule } from './TimelineModule.tsx'
 import { STAGE_SWITCH_LABEL } from './pipelineModel.ts'
 import { MeNameProvider } from './meName.tsx'
@@ -2348,6 +2349,22 @@ function WorkbenchOverlayInner({
           baseUrl={feed.baseUrl}
           fetchImpl={serviceFetch ?? fetch}
           records={feed.state.desk?.cost ?? []}
+          now={feed.state.now}
+        />
+      )
+    }
+
+    // 2026-11-30 第七回合:「魅力值」健身打卡(数据在 /state.desk.fitness;只在自媒体模板的排布里)。
+    if (id === 'fitness') {
+      return (
+        <FitnessModule
+          key={module.id}
+          box={boxProps}
+          header={header}
+          headingId={headingId}
+          baseUrl={feed.baseUrl}
+          fetchImpl={serviceFetch ?? fetch}
+          fitness={feed.state.desk?.fitness}
           now={feed.state.now}
         />
       )

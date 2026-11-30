@@ -196,6 +196,8 @@ export interface StagePageProps {
   onOpenMeeting?: () => void;
   /** 进记账页(2026-11-30,工作台第六回合「账户余额与手机记账」):首页球下那一排第七颗。缺席时那一颗整个不画。 */
   onOpenLedger?: () => void;
+  /** 进健身打卡页(2026-11-30,工作台第七回合「魅力值」):首页那一排第八颗。缺席时那一颗整个不画。 */
+  onOpenFitness?: () => void;
   /** 语音「没配」之后多久再探一次(缺省 60 秒;测试用)。 */
   voiceRetryMs?: number;
   /** 字幕时值(测试用;缺省见 CAPTION_TIMING)。 */
@@ -225,7 +227,7 @@ type CallEntry =
   | { state: 'off', note: string };
 
 export function StagePage(props: StagePageProps = {}) {
-  const { onboarding, incoming, autoCall, handset, onStartOnboarding, onOpenSettings, onOpenAvatars, onOpenInbox, onOpenNews, onOpenMeeting, onOpenLedger, onOpenReports, onOpenHistory, onOpenCalls, voiceRetryMs, createCallClient, callTickMs } = props;
+  const { onboarding, incoming, autoCall, handset, onStartOnboarding, onOpenSettings, onOpenAvatars, onOpenInbox, onOpenNews, onOpenMeeting, onOpenLedger, onOpenFitness, onOpenReports, onOpenHistory, onOpenCalls, voiceRetryMs, createCallClient, callTickMs } = props;
   const session = useSession();
   const channel = useChannel(session, props.fileSink === undefined ? {} : { sink: props.fileSink });
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1066,6 +1068,7 @@ export function StagePage(props: StagePageProps = {}) {
               {...(onOpenNews === undefined ? {} : { news: { podcast: podcastReady, onOpen: () => onOpenNews() } })}
               {...(onOpenMeeting === undefined ? {} : { meeting: { prep: meetingPlanNeedsLook(feed.state.meetings?.upcoming), onOpen: () => onOpenMeeting() } })}
               {...(onOpenLedger === undefined ? {} : { ledger: { onOpen: () => onOpenLedger() } })}
+              {...(onOpenFitness === undefined ? {} : { fitness: { onOpen: () => onOpenFitness() } })}
             />
           )}
           {/*

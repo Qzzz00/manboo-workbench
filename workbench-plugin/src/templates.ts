@@ -185,6 +185,8 @@ export const DEFAULT_MODULE_TITLES: Readonly<Record<string, string>> = {
   pipeline: '内容流水线',
   // 2026-11-30 第六回合:「AI 工具成本」改成个人「账户余额」(余额大数字 + 流水;模块 id、布局格不动)。
   aicost: '账户余额',
+  // 2026-11-30 第七回合:「魅力值」健身打卡(只进自媒体模板)。
+  fitness: '魅力值',
 }
 
 /* ───────────────────────────── 做产品(vibecoding)───────────────────────────── */

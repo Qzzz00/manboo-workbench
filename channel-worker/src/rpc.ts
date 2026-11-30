@@ -652,6 +652,11 @@ export const RPC_ALLOWED: readonly { method: RpcMethod, path: string | RegExp }[
    */
   { method: 'POST', path: '/desk/cost/add' },
   { method: 'POST', path: '/desk/cost/remove' },
+  /**
+   * 手机「健身打卡」(2026-11-30,工作台第七回合「魅力值」):与上面记账同一套机制。打卡页只写「打一次卡」,只放这一条;
+   * 删一笔、周计划、目标都在电脑上做,手机不碰,**不进**。8791 照旧按设备令牌判 `trusted`(那道门一行没动)。
+   */
+  { method: 'POST', path: '/desk/fitness/add' },
 ]
 
 /**

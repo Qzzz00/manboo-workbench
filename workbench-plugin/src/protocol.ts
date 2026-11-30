@@ -3254,6 +3254,8 @@ export const LAYOUT_MODULE_IDS = [
   'pipeline',
   // 2026-11-29 自媒体布局第三回合:「AI 工具使用成本」看板(数据在 /state.desk.cost);2026-11-30 第六回合改成「账户余额」。
   'aicost',
+  // 2026-11-30 第七回合:「魅力值」健身打卡(数据在 /state.desk.fitness)。只进自媒体模板;同 today,老布局缺它时读路径按模板补。
+  'fitness',
 ] as const
 
 /**
@@ -8095,13 +8097,74 @@ export interface ActivityExternalView {
   stale: boolean
 }
 
-/** 小账本(`/state.desk`):周 / 月目标、记账流水(新的在前)、今日待办的手排顺序(事项 id)、余额汇总。 */
+/** 「魅力值」健身打卡认的部位(2026-11-30 第七回合,维护者拍板:固定词表,只记「部位 + 时长」)。 */
+export const FITNESS_PARTS = ['胸', '背', '腿', '肩', '手臂', '核心', '有氧'] as const
+export type FitnessPart = typeof FITNESS_PARTS[number]
+
+/** 周计划的七天,从周一起(「今天该练什么」按电脑本机星期几读)。 */
+export const FITNESS_WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+export type FitnessWeekday = typeof FITNESS_WEEKDAYS[number]
+
+/** 一次训练打卡。`at` 是那一天(`YYYY-MM-DD`,电脑本机日期);时长(分钟,正整数)、备注(≤ 200 字)都可选。 */
+export interface FitnessRecord {
+  id: string
+  part: FitnessPart
+  minutes?: number
+  note?: string
+  at: string
+  created_at: string
+}
+
+/** 一周七天的部位排布;空字符串 = 休息。 */
+export type FitnessPlan = Record<FitnessWeekday, FitnessPart | ''>
+
+export interface FitnessGoals {
+  /** 本周计划练几次(进度条的分母,必须是数;没定 = 缺席,进度条如实不画)。 */
+  week_count?: number
+  /** 文字目标,只展示(≤ 2000 字)。 */
+  week_text: string
+  month_text: string
+}
+
+/**
+ * 「魅力值」三条建议推导的结果(2026-11-30 第七回合)。服务端按电脑本机「今天」用 src/fitnessRules.ts 现算下发,
+ * **手机原样显示**,不自己再算 —— 规则只在那一处(电脑小组件用的也是它),也不落盘(不存第二份)。
+ */
+export interface FitnessSummary {
+  /** 电脑本机的今天(`YYYY-MM-DD`)。 */
+  today: string
+  today_weekday: FitnessWeekday
+  /** 连续打卡天数:从今天(今天还没打卡就从昨天)往前数连续有记录的日子。 */
+  streak: number
+  /** 本周(周一起)练过几天(同一天几笔算一次)。 */
+  week_done: number
+  /** 本周七天(周一到周日)各有没有打卡。 */
+  week_days: readonly boolean[]
+  /** 今天周计划里排的部位;休息 / 没排 = 缺席。 */
+  today_plan?: FitnessPart
+  /** 距今最久且超过 5 天没练的部位;没有 = 缺席(从没练过的部位不算)。 */
+  reminder?: { part: FitnessPart, days: number }
+}
+
+/** 小账本里「魅力值」那一档(`/state.desk.fitness`)。 */
+export interface FitnessView {
+  /** 新的在前。 */
+  records: readonly FitnessRecord[]
+  plan: FitnessPlan
+  goals: FitnessGoals
+  /** 第七回合起服务端每次都给。 */
+  summary?: FitnessSummary
+}
+
+/** 小账本(`/state.desk`):周 / 月目标、记账流水(新的在前)、今日待办的手排顺序(事项 id)、余额汇总、魅力值。 */
 export interface DeskView {
   goals: { week: string, month: string }
   cost: readonly DeskCostRecord[]
   today_order: readonly string[]
   /** 第六回合起服务端每次都给;第三回合的老服务端缺席(手机据此认出电脑上是旧版,不让记)。 */
   summary?: DeskSummary
+  /** 「魅力值」健身打卡(2026-11-30 第七回合)。第七回合起服务端每次都给;老服务端缺席。 */
+  fitness?: FitnessView
 }
 
 export interface TodayTodosView {

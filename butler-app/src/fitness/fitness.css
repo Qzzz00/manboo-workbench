@@ -1,0 +1,28 @@
+/*
+ * 手机健身打卡页(2026-11-30,工作台第七回合「魅力值」)。
+ *
+ * 独占 `ba-fit` 前缀、单独一个文件(同 ledger.css 的理由)。按钮 / 输入框借 App 现有的 `ba-btn` / `ba-input`;
+ * 颜色只用 styles.css 顶上那份变量 —— 黑白灰,练过的那一天打 `--ba-danger` 红勾(维护者:配色黑白红,不自造新色系)。
+ * 字号一律用那几个 rem 变量。
+ */
+.ba-fit { display: grid; gap: 14px; padding: 12px 16px calc(16px + var(--ba-safe-bottom)); }
+.ba-fit__streak { display: grid; gap: 2px; }
+.ba-fit__k { color: var(--ba-fg-2); font-size: var(--ba-fs-sub); }
+.ba-fit__big-row { display: flex; align-items: baseline; gap: 6px; }
+.ba-fit__big { font-size: calc(var(--ba-fs-caption) * 2); line-height: 1.1; font-weight: 600; color: var(--ba-fg); font-variant-numeric: tabular-nums; }
+.ba-fit__unit { color: var(--ba-fg-2); font-size: var(--ba-fs-body); }
+.ba-fit__hint { margin: 0; color: var(--ba-fg); font-size: var(--ba-fs-body); }
+.ba-fit__week { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.ba-fit__week li {
+  display: grid; justify-items: center; gap: 2px; padding: 6px 0;
+  border: 1px solid var(--ba-line); border-radius: 8px;
+}
+.ba-fit__week li[data-today="true"] { border-color: var(--ba-fg); background: var(--ba-bg-2); }
+.ba-fit__wd { color: var(--ba-fg-2); font-size: var(--ba-fs-min); }
+.ba-fit__tick { min-height: 1.4em; color: var(--ba-danger); font-size: var(--ba-fs-body); font-weight: 600; }
+.ba-fit__form { display: grid; gap: 10px; }
+.ba-fit__parts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ba-fit__chip { padding: 8px 14px; font-size: var(--ba-fs-body); }
+.ba-fit__chip[aria-pressed="true"] { background: var(--ba-accent); border-color: var(--ba-accent); color: var(--ba-btn-fg); }
+.ba-fit__note { margin: 0; color: var(--ba-fg-2); font-size: var(--ba-fs-sub); }
+.ba-fit__note[data-tone="bad"] { color: var(--ba-danger); }

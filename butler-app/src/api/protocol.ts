@@ -1077,6 +1077,52 @@ export interface DeskSummary {
   month_spend: number;
 }
 
+/**
+ * 「魅力值」健身打卡(2026-11-30,工作台第七回合)—— 与 workbench-plugin/src/protocol.ts 的 `FITNESS_PARTS` /
+ * `FitnessRecord` / `FitnessPlan` / `FitnessGoals` / `FitnessSummary` / `FitnessView` 逐字一致(改那边就得同时改这边)。
+ * **规则不在手机上算**:连续天数、今天该练、部位提醒、本周七格都在 `summary` 里,电脑算好,手机原样显示。
+ */
+export const FITNESS_PARTS = ['胸', '背', '腿', '肩', '手臂', '核心', '有氧'] as const;
+export type FitnessPart = typeof FITNESS_PARTS[number];
+export const FITNESS_WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+export type FitnessWeekday = typeof FITNESS_WEEKDAYS[number];
+
+export interface FitnessRecord {
+  id: string;
+  part: FitnessPart;
+  minutes?: number;
+  note?: string;
+  at: string;
+  created_at: string;
+}
+
+export type FitnessPlan = Record<FitnessWeekday, FitnessPart | ''>;
+
+export interface FitnessGoals {
+  week_count?: number;
+  week_text: string;
+  month_text: string;
+}
+
+export interface FitnessSummary {
+  /** 电脑本机的今天(`YYYY-MM-DD`)。 */
+  today: string;
+  today_weekday: FitnessWeekday;
+  streak: number;
+  week_done: number;
+  /** 本周七天(周一到周日)各有没有打卡。 */
+  week_days: readonly boolean[];
+  today_plan?: FitnessPart;
+  reminder?: { part: FitnessPart; days: number };
+}
+
+export interface FitnessView {
+  records: readonly FitnessRecord[];
+  plan: FitnessPlan;
+  goals: FitnessGoals;
+  summary?: FitnessSummary;
+}
+
 export interface DeskView {
   goals: { week: string; month: string };
   /** 新的在前。 */
@@ -1084,6 +1130,8 @@ export interface DeskView {
   today_order: readonly string[];
   /** 第六回合起电脑每次都给;缺席 = 电脑上还是旧版工作台(它会把支出当充值记,手机据此不让记)。 */
   summary?: DeskSummary;
+  /** 第七回合起电脑每次都给;缺席 = 电脑上还是第六回合那版(没有健身打卡)。 */
+  fitness?: FitnessView;
 }
 
 export interface WorkbenchState {

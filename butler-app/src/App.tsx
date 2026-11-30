@@ -56,6 +56,7 @@ import type { InboxTarget } from './items/InboxPage';
 import { CollabPage, type CollabTarget } from './collab/CollabPage';
 import { CallsPage, HistoryPage, ReportsPage, type CallsTarget } from './items/RecordPages';
 import { LedgerPage } from './ledger/LedgerPage';
+import { FitnessPage } from './fitness/FitnessPage';
 import { UpdatedToast } from './update/UpdatedToast';
 
 const ONBOARDING_OPEN_KEY = 'butler.onboardingOpen';
@@ -579,6 +580,7 @@ function Shell() {
                   onOpenCalls={openCalls}
                   onOpenMeeting={() => setMeeting(true)}
                   onOpenLedger={() => setPage('ledger')}
+                  onOpenFitness={() => setPage('fitness')}
                 />
               )}
             </BackScope>
@@ -627,6 +629,10 @@ function Shell() {
           {/* 记账(2026-11-30,工作台第六回合「账户余额与手机记账」):首页那一排第七颗进来;只在开着时才挂。 */}
           <section className="ba-pane ba-pane--ledger" hidden={page !== 'ledger'}>
             {page === 'ledger' && <SubPage title={PAGE_TITLES.ledger} onBack={goHome}><LedgerPage /></SubPage>}
+          </section>
+          {/* 健身打卡(2026-11-30,工作台第七回合「魅力值」):首页那一排第八颗进来;只在开着时才挂。 */}
+          <section className="ba-pane ba-pane--fitness" hidden={page !== 'fitness'}>
+            {page === 'fitness' && <SubPage title={PAGE_TITLES.fitness} onBack={goHome}><FitnessPage /></SubPage>}
           </section>
           {/* 形象陈列与下载(2026-10-01):只在这一页开着时才挂。 */}
           <section className="ba-pane ba-pane--avatars" hidden={page !== 'avatars'}>

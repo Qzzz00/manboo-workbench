@@ -107,6 +107,8 @@ export const RAIL_MEETING_NAME = MEETING_TITLE;
  * 理由同会议那颗。
  */
 export const RAIL_LEDGER_NAME = PAGE_TITLES.ledger;
+/** 健身打卡那颗(2026-11-30,工作台第七回合「魅力值」)。就是打卡页返回头上那个字符串(`PAGE_TITLES.fitness`)。 */
+export const RAIL_FITNESS_NAME = PAGE_TITLES.fitness;
 /** 资讯那颗亮着小点时,读屏在名字后面念的那一句。 */
 export const RAIL_NEWS_PODCAST_TEXT = '今天的播客能听了';
 /** 会议那颗亮着小点时(2026-10-10):有一场待开的会在等她答一问,或者预案卡好了 —— 会前推到手机上的就是它。 */
@@ -136,6 +138,11 @@ export interface HomeRailProps {
    * 不带角标、不带小点(余额不是「要你处理」的数)。缺席时这一颗整个不画。
    */
   ledger?: { onOpen(): void };
+  /**
+   * 「健身打卡」那颗(2026-11-30,第八颗,排在「记账」后面;机制照记账那颗抄)。点进打卡页:选部位、点「打卡」。
+   * 不带角标、不带小点。缺席时这一颗整个不画。
+   */
+  fitness?: { onOpen(): void };
 }
 
 interface RailItem {
@@ -183,7 +190,7 @@ function RailButton({ item, onHold, onRelease, onOpen }: {
   );
 }
 
-export function HomeRail({ missed, history, today, calls, news, meeting, ledger }: HomeRailProps) {
+export function HomeRail({ missed, history, today, calls, news, meeting, ledger, fitness }: HomeRailProps) {
   /** 此刻在飘哪个名字(长按)。 */
   const [named, setNamed] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -266,6 +273,13 @@ export function HomeRail({ missed, history, today, calls, news, meeting, ledger 
       icon: 'ticket' as const,
       label: `打开「${RAIL_LEDGER_NAME}」`,
       onOpen: ledger.onOpen,
+    }]),
+    // 健身打卡排在记账后面(2026-11-30,工作台第七回合):`bike` 同样取自那份 Tabler 库。
+    ...(fitness === undefined ? [] : [{
+      name: RAIL_FITNESS_NAME,
+      icon: 'bike' as const,
+      label: `打开「${RAIL_FITNESS_NAME}」`,
+      onOpen: fitness.onOpen,
     }]),
   ];
 

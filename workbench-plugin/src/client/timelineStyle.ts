@@ -52,11 +52,14 @@ export const TIMELINE_STYLE = `
 .ben-wb .ben-wb__tl-seg:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .ben-wb .ben-wb__tl-seg:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 1px; }
 .ben-wb .ben-wb__tl-seg[data-manual="true"] { outline: 1px dashed var(--wb-ink); outline-offset: -1px; }
+.ben-wb .ben-wb__tl-seg[data-external="true"] { outline: 1px dotted var(--wb-ink); outline-offset: -1px; }
 .ben-wb__tl-seg-text { display: block; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 28px) {
   .ben-wb__tl-seg-text { display: none; }
 }
 .ben-wb__tl-detail p { margin: 0 0 6px; font-size: var(--wb-fs-body); color: var(--wb-ink); }
+.ben-wb__tl-detail .ben-wb__tl-report { font-size: var(--wb-fs-head); line-height: 1.5; }
+.ben-wb__tl-detail .ben-wb__tl-note { font-size: var(--wb-fs-meta); color: var(--wb-sub); }
 .ben-wb__tl-detail .ben-wb__tl-tag {
   display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--wb-line); border-radius: 6px;
   font-size: var(--wb-fs-meta); color: var(--wb-sub);

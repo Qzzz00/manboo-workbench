@@ -13,7 +13,7 @@
  * - 各家固定色 = 工作台「一家一色」那一套(style.ts `.ben-wb__task-who[data-agent=…]`,两套布局共用):
  *   底取深那一档、字取浅那一档,与卡面上那一家的小名牌同一个样子 —— 克制;红只留给「在等你」。
  */
-import type { AgentView, RunSegment, SessionView, TaskView } from '../protocol.ts'
+import type { ActivityExternalView, AgentView, RunSegment, SessionView, TaskView } from '../protocol.ts'
 import { STATUS_TITLES } from '../protocol.ts'
 import { isHisSession } from '../running.ts'
 import { sessionJobId } from '../server/jobKey.ts'
@@ -48,6 +48,12 @@ export const TIMELINE_COPY = {
   /** 工作台启动以来这一家一条都没读到(没装 / 没接上 / 一直没动),或这台电脑上没认出它。 */
   unread: '读不到',
   unreadTip: '工作台启动以来没读到这一家的任何会话:没装、读不到它的会话记录,或一直没动',
+  /** 外部自报在干活、却超过 3 分钟没新心跳(2026-11-30 第五回合 ②)。 */
+  staleTip: '超过 3 分钟没收到它的心跳:不假装还在跑',
+  /** 外部自报在等你:红点点开只看它报的那句。 */
+  reportNote: '这是它自己报上来的一句;工作台替不了它答,去它那边回。',
+  /** 外部自报的段(它自己 curl 报的,不是工作台观察到的)。 */
+  externalTag: '外部自报',
 } as const
 
 /** 「现在」一行与图例按这个顺序。以后接 Gemini 往这里加一个字(台账的来源表同步加,见 server/activityLedger.ts)。 */
@@ -89,6 +95,8 @@ export interface LedgerSegment {
   ongoing: boolean
   activity?: string
   manual?: true
+  /** 外部自报(Claude 心跳;2026-11-30 第五回合 ②)。 */
+  external?: true
 }
 
 /** 画在时间带上的一段:台账段或派活段,同一个口径。 */
@@ -200,6 +208,12 @@ export interface NowCell {
   waiting: boolean
   /** 「等你确认」那一堆里那一张的键(那条会话在堆里才有):红点点开摊这一张。 */
   askKey?: string
+  /** 悬停说明(读不到是为什么)。 */
+  tip?: string
+  /** 外部自报在等你时它报的那一句(红点点开只看它,不给答的入口)。 */
+  report?: string
+  /** 这一格读的是外部自报。 */
+  external?: true
 }
 
 const ASK_VERB: Readonly<Record<NonNullable<SessionView['ask']>['kind'], string>> = { choose: '选', approve: '批', do: '做', review: '看' }
@@ -228,6 +242,9 @@ function clipLine(line: string, max = 12): string {
  * 「现在」一行:每家挑最要紧的那条会话(在等你 > 在干活 > 其余),工作台自检起的会话不算他的;
  * 窗口型来源写「未接入」。`pileKeys` = 「等你确认」那一堆此刻的键(waitingOf(state).items[].key)。
  *
+ * **三态口径**(2026-11-30 第五回合:维护者要「状态对」,不要细节):空闲 / 在干活 / 在等他。做完了、被他停下都是空闲;
+ * 额度见底、真出错照旧单说(那是要他知道的事)。在做的事读不到时退回会话标题。
+ *
  * **不许静默装死**(2026-11-30 v7 真机首验:Kimi / Codex / Claude 都在干活,这一行全写「空闲」)。
  * `/state.sessions` 不是会话表的全集:挂在事项上的会话只从执行对账那一路投影,对账核不到来源时整条不进来;
  * 而 `agents[].running / waiting` 是会话表现数的。所以 `extra.agents` 给了(且不空)时拿它对一遍:
@@ -238,11 +255,20 @@ function clipLine(line: string, max = 12): string {
  * - 那一家工作台启动以来一条都没读到(`connected: false`),或 agents 里没有它 → 「读不到」;
  * - 接上了、真没活 → 空闲。
  * `extra.agents` 缺席或是空的(老服务端 / 用例)→ 照旧只看 sessions。
+ *
+ * **外部自报**(`extra.external`,/state.activity_external;第五回合 ②,Claude 心跳):本机看得见的会话在等你时以它为准;
+ * 否则自报在等你 → 红点 + 它等的是什么(`report`,点开只看这句);本机在跑 → 本机为准;自报在干活 → 它报的那句 + 从开工算起几分钟;
+ * **在干活却超过 3 分钟没新心跳 → 读不到**(悬停说明);自报做完 / 空闲 → 空闲(它读得到,只是没活)。
  */
 export function nowCells(
   sessions: readonly SessionView[],
   pileKeys: ReadonlySet<string>,
-  extra: { agents?: readonly AgentView[] | undefined, ongoing?: readonly LedgerSegment[] | undefined, nowSec?: number | undefined } = {},
+  extra: {
+    agents?: readonly AgentView[] | undefined
+    ongoing?: readonly LedgerSegment[] | undefined
+    external?: readonly ActivityExternalView[] | undefined
+    nowSec?: number | undefined
+  } = {},
 ): NowCell[] {
   const his = sessions.filter(isHisSession)
   const agents = extra.agents !== undefined && extra.agents.length > 0 ? extra.agents : undefined
@@ -250,10 +276,20 @@ export function nowCells(
     const mine = his.filter(one => one.agent === source)
     const pick = [...mine].sort((a, b) => rankOf(a) - rankOf(b) || a.elapsed_sec - b.elapsed_sec)[0]
     const counted = agents?.find(one => one.id === source)
+    const reported = extra.external?.find(one => one.source === source)
+    const nowSec = extra.nowSec
     if (pick !== undefined && waitsOnHim(pick)) {
       const verb = pick.ask !== undefined ? ASK_VERB[pick.ask.kind] : pick.wait_reason === 'approval' ? '批' : ''
       const key = sessionJobId(pick.agent, pick.session_id)
       return { source, text: `在等你${verb}`, waiting: true, ...(pileKeys.has(key) ? { askKey: key } : {}) }
+    }
+    if (reported !== undefined && reported.state === 'waiting' && !reported.stale) {
+      const what = reported.activity?.trim() ?? ''
+      return {
+        // 前面有「在等你:」四个字,那一句截到 10 个字(全文在 report 里,点开看)。
+        source, text: what === '' ? '在等你' : `在等你:${clipLine(what, 10)}`, waiting: true, external: true,
+        ...(what === '' ? {} : { report: what }),
+      }
     }
     // 数里在等、列表里看不见那一条:红点照给,如实说读不到详情。
     if (counted !== undefined && counted.waiting > mine.filter(one => one.status === 'waiting').length) {
@@ -261,25 +297,32 @@ export function nowCells(
     }
     if (pick !== undefined && pick.status === 'running') {
       const minutes = Math.max(1, Math.round(pick.elapsed_sec / 60))
-      const what = pick.activity?.line?.trim() ?? ''
+      const what = pick.activity?.line?.trim() || pick.title?.trim() || ''
       return { source, text: `${what === '' ? '在跑' : clipLine(what)} ${minutes}分钟`, waiting: false }
+    }
+    if (reported !== undefined && reported.state === 'working') {
+      if (reported.stale) return { source, text: TIMELINE_COPY.unread, waiting: false, external: true, tip: TIMELINE_COPY.staleTip }
+      const minutes = Math.max(1, Math.round(((nowSec ?? reported.at) - reported.since) / 60))
+      const what = reported.activity?.trim() ?? ''
+      return { source, text: `${what === '' ? '在干活' : clipLine(what)} ${minutes}分钟`, waiting: false, external: true }
     }
     // 数里在干活、列表里一条都看不见:读台账里此刻还开着的那段(最近开的那一段)。
     if (counted !== undefined && counted.running > 0) {
       const latest = (extra.ongoing ?? []).filter(one => one.source === source).sort((a, b) => b.start - a.start)[0]
       const many = counted.running > 1
       if (latest === undefined) return { source, text: `在跑${many ? ` ${counted.running}条` : ''}(读不到在做什么)`, waiting: false }
-      const nowSec = extra.nowSec ?? latest.end
-      const minutes = Math.max(1, Math.round((nowSec - latest.start) / 60))
+      const minutes = Math.max(1, Math.round(((nowSec ?? latest.end) - latest.start) / 60))
       const what = latest.activity?.trim() ?? ''
       return { source, text: `${what === '' ? '在跑' : clipLine(what)} ${minutes}分钟${many ? ` · 共${counted.running}条` : ''}`, waiting: false }
     }
     if (pick !== undefined) {
       if (pick.status === 'waiting') return { source, text: pick.wait_reason === 'quota' ? '额度不足' : '出错了', waiting: false }
-      if (pick.status === 'error') return { source, text: '出错了', waiting: false }
-      if (pick.status === 'done') return { source, text: '做完了', waiting: false }
+      if (pick.status === 'error' && pick.reason !== 'interrupted') return { source, text: '出错了', waiting: false }
+      if (pick.status === 'done' || pick.status === 'error') return { source, text: TIMELINE_COPY.idle, waiting: false }
     }
-    if (agents !== undefined && (counted === undefined || !counted.connected)) return { source, text: TIMELINE_COPY.unread, waiting: false }
+    if (reported !== undefined && (reported.state === 'done' || reported.state === 'idle')) return { source, text: TIMELINE_COPY.idle, waiting: false, external: true }
+    if (reported !== undefined && reported.stale) return { source, text: TIMELINE_COPY.unread, waiting: false, external: true, tip: TIMELINE_COPY.staleTip }
+    if (agents !== undefined && (counted === undefined || !counted.connected)) return { source, text: TIMELINE_COPY.unread, waiting: false, tip: TIMELINE_COPY.unreadTip }
     return { source, text: TIMELINE_COPY.idle, waiting: false }
   })
   return [...cells, ...TIMELINE_WINDOW_SOURCES.map(source => ({ source, text: TIMELINE_COPY.unwired, waiting: false }))]

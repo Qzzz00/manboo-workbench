@@ -14,7 +14,8 @@
  *
  * **这是全仓库第一条显式获准的轮询**:Kimi 完全没有 hook(对照 hooks.ts 头部的三家
  * 能力表),PRD §7.4 写明"若只能轮询,必须先修改规范再实施"——本文件是修订兑现,
- * 60 秒一轮,别的模块不得引用此处当"轮询也行"的先例。
+ * 别的模块不得引用此处当"轮询也行"的先例。间隔见 {@link KIMI_POLL_INTERVAL_MS}:原来 60 秒一轮,
+ * 2026-11-30 维护者真机体感「干完了还显示在进程中」(最坏晚一分钟),拍板降到 10 秒 —— 每轮只读两份小 JSON,开销可忽略。
  *
  * 不回放历史(与 codexSessionFeed 同一条纪律)**靠新鲜度一道门就够**:statuses 里躺着
  * 几十条历史 `completed`,但它们的 updatedAt 都是几十小时、几天前,被 idleOfflineMs
@@ -35,6 +36,9 @@ import type { SessionStatus, WorkbenchEvent } from '../protocol.ts'
 import type { KimiConversation } from './kimiConversations.ts'
 import type { SessionDigest } from './sessionDigest.ts'
 import { UNKNOWN_PROJECT } from './sessions.ts'
+
+/** 默认几毫秒读一轮(2026-11-30 第五回合 ③:60 秒 → 10 秒;验收口径:干完到窗口槽 /「现在」一行变空闲 ≤ 15 秒)。 */
+export const KIMI_POLL_INTERVAL_MS = 10_000
 
 export interface KimiSessionFeedDeps {
   /** 读 conversation-statuses.json;文件不在/坏了返回 undefined。 */
@@ -57,7 +61,7 @@ export interface KimiSessionFeedOptions {
   applyEvent: (event: WorkbenchEvent) => void
   /** 当前 Unix 秒。 */
   now?: () => number
-  /** 轮询间隔,默认 60 秒(规范修订批准的刻度)。 */
+  /** 轮询间隔,默认 {@link KIMI_POLL_INTERVAL_MS}(10 秒,2026-11-30 维护者拍板;原 60 秒)。 */
   intervalMs?: number
   /** 多久没更新就算这条会话结束了,默认 2 小时(与 codexSessionFeed 同刻度)。 */
   idleOfflineMs?: number
@@ -119,7 +123,7 @@ export function startKimiSessionFeed(
   options: KimiSessionFeedOptions,
 ): KimiSessionFeed {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000))
-  const intervalMs = options.intervalMs ?? 60_000
+  const intervalMs = options.intervalMs ?? KIMI_POLL_INTERVAL_MS
   const idleOfflineMs = options.idleOfflineMs ?? 7_200_000
   /**
    * 会话 id → 上次见到的指纹(状态+更新时刻)、"我们有没有为它出过声"、

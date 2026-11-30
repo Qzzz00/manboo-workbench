@@ -2072,6 +2072,11 @@ export interface WorkbenchState {
    */
   desk?: DeskView
   /**
+   * 外部自报的那几家此刻什么状态(2026-11-30 第五回合 ②:Claude 心跳 `POST /activity/external`)。
+   * 项目时间带「现在」一行读它;一家都没报过时整块缺席(做产品的 /state 一个字不多)。
+   */
+  activity_external?: readonly ActivityExternalView[]
+  /**
    * 这台工作台的名字(2026-09-17 手机登录流程交接第四节 A 条):与 mDNS 广播的那一份**同一来源**,
    * 手机设置页「已登录:工作台 · <主机名>」读它;没配局域网那一段时缺席,手机退回配对时记下的名字、再退回 IP。
    */
@@ -8044,6 +8049,26 @@ export interface DeskCostRecord {
   amount: number
   at: string
   created_at: string
+}
+
+/**
+ * 一家外部自报的此刻状态(2026-11-30 第五回合 ②)。Claude 在 Claude 桌面 App 的沙盒虚拟机里干活,工作台读不到它的会话文件,
+ * 由它自己 curl `POST /activity/external { source, state, activity?, project? }` 报上来。**单向自报**:工作台替不了它答。
+ */
+export interface ActivityExternalView {
+  /** 哪一家(白名单,见 server/activityLedger.ts 的 ACTIVITY_EXTERNAL_SOURCES)。 */
+  source: string
+  /** working = 在干活;waiting = 停下来等他定夺;done / idle = 收工 / 空闲。 */
+  state: 'working' | 'waiting' | 'done' | 'idle'
+  /** 它报的那一句人话:在干活时是在做的事,在等时是等的是什么。 */
+  activity?: string
+  project?: string
+  /** 最后一跳(Unix 秒)。 */
+  at: number
+  /** 这个状态从几点开始(Unix 秒;在干活 = 这一段开工那一刻)。 */
+  since: number
+  /** 失联:在干活却超过 3 分钟没新心跳(或等了超过 12 小时)—— 界面写「读不到」,不假装还在跑。 */
+  stale: boolean
 }
 
 /** 小账本(`/state.desk`):周 / 月目标、充值记录(新的在前)、今日待办的手排顺序(事项 id)。 */

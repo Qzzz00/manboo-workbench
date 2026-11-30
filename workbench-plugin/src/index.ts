@@ -226,6 +226,7 @@ import { createAidjService, defaultAidjConfigFile } from './server/aidj.ts'
 import { createNotesService, defaultNotesFile } from './server/notes.ts'
 import { createDeskService, defaultDeskFile } from './server/opsDesk.ts'
 import { createActivityLedger } from './server/activityLedger.ts'
+import { createCodexRolloutClaims, startCodexHistoryFeed, type CodexHistoryFeed } from './server/codexHistoryFeed.ts'
 import { createHighlightService } from './server/highlight.ts'
 import { createDshSessionFeed, type DshEventLike, type DshSessionFeed } from './server/dshSessionFeed.ts'
 import { createButlerLifecycle } from './server/butlerLifecycle.ts'
@@ -331,6 +332,8 @@ let quota: QuotaCollector | undefined
 let stopCodexWatch: (() => void) | undefined
 let stopClaudeUsageWatch: (() => void) | undefined
 let codexSessionFeed: CodexSessionFeed | undefined
+/** Codex 新数据源(thread_history_<N>.sqlite;2026-11-30 第五回合 ①)。 */
+let codexHistoryFeed: CodexHistoryFeed | undefined
 let kimiSessionFeed: KimiSessionFeed | undefined
 let dshSessionFeed: DshSessionFeed | undefined
 /** Agent 登记表那个跑腿的(2026-09-25,卡 Q)。卸载插件时要停掉它的节拍。 */
@@ -613,6 +616,8 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
   let waiting: WaitingService | undefined
   // 会话活跃台账(2026-11-29 第四回合 A:项目时间带):进出「在干活」与心跳按天落 JSONL,重启不丢。
   const activity = createActivityLedger({ dir: `${process.env.HOME ?? ''}/.dsh/workbench/activity` })
+  // 外部自报(Claude 心跳,第五回合 ②)的最后状态从当天台账读回来:重启后「在等你」那颗红点还在。
+  void activity.restore(Math.floor(Date.now() / 1000)).catch(() => {})
   const service = createWorkbenchService({
     readMarks,
     overlay: (views, nowSec) => waiting?.overlay(views, nowSec) ?? views,
@@ -4050,7 +4055,11 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     badges,
     // Codex 会话对账(2026-08-26):feed 在服务起来之后才创建,这里必须走可变引用的
     // 闭包(同 pushSnapshot 的"先占位后接线"手法),不能直接取值。
-    codexReconcile: () => { codexSessionFeed?.reconcile() },
+    codexReconcile: () => {
+      codexSessionFeed?.reconcile()
+      // 新库那一路同款请求驱动 + 限频(第五回合 ①;内部 5 秒一次,不是常驻轮询)。
+      void codexHistoryFeed?.refresh()
+    },
     claudeRecover: () => { claudeRecover.recover() },
     // 「在等你」(卡 T):同款请求驱动 + 限频;答了往哪送、「去回答」。
     waitingPump: () => { waiting?.pump() },
@@ -4345,20 +4354,35 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
   // "在跑"/"跑完了"(hooks.ts 头部注释:Codex 没有 Notification,SessionStart 之外
   // 拿不到"新开了一个会话"这种信号)。进程内直接调 service.applyEvent,不经 HTTP。
   const codexHomeForFeed = process.env.CODEX_HOME ?? `${home}/.codex`
+  // 两个数据源合并去重(第五回合 ①):老 rollout 那一路报过的线程记一笔,新库那一路据此让开。
+  const codexRolloutClaims = createCodexRolloutClaims()
   codexSessionFeed = startCodexSessionFeed(defaultCodexSessionFeedDeps(codexHomeForFeed), {
     codexHome: codexHomeForFeed,
     resolveProject: cwd => resolveCodexProject(cwd, { gitCommonRoot, projectNameForRoot }),
     onFile: (sessionId, file, name) => sessionDigest.note('codex', sessionId, file, 'codex-rollout', name),
     applyEvent: (event) => {
+      codexRolloutClaims.note(event.session_id)
       service.applyEvent(event)
       // 跟 hook 入口（http.ts 的 /hook/:agent）同一条纪律：写了状态就要推给展示台，
       // 不然得等下一次 GET /state 轮询才看得到,那就退化成"看起来还是没接上"。
       pushSnapshot()
     },
   })
+  // Codex 新数据源(2026-11-30 第五回合 ①):ChatGPT 桌面 App 内嵌的 Codex 不再写 rollout,改写 thread_history_<N>.sqlite。
+  // 只读、只取状态 / 时间 / 标题级元数据;读通了就算 Codex 接上(空闲也是真状态),读不通「现在」一行如实「读不到」。
+  codexHistoryFeed = startCodexHistoryFeed({
+    codexHome: codexHomeForFeed,
+    resolveProject: cwd => resolveCodexProject(cwd, { gitCommonRoot, projectNameForRoot }),
+    claimedByRollout: codexRolloutClaims.has,
+    onReadable: () => { service.noteSourceReadable('codex') },
+    applyEvent: (event) => {
+      service.applyEvent(event)
+      pushSnapshot()
+    },
+  })
 
-  // Kimi 会话接入(2026-09-02 规范修订,Ben 拍板:全仓库唯一获准的 60 秒轮询,
-  // 理由与成本纪律见 kimiSessionFeed.ts 顶部注释)。
+  // Kimi 会话接入(2026-09-02 规范修订,Ben 拍板:全仓库唯一获准的定时读,原 60 秒一轮,
+  // 2026-11-30 维护者拍板降到 10 秒;理由与成本纪律见 kimiSessionFeed.ts 顶部注释)。
   // 源是 **Kimi 桌面版** 的 kimi-agent 状态目录——同日真机纠错:第一版盯的是
   // `~/.kimi-code`(CLI),Ben 用的却是 Kimi.app,跑了十分钟那边一个字节都没动。
   // 标题与归属(2026-09-09 接上):只读 daimon 的 conversations.sqlite(kimiConversations.ts,
@@ -5198,6 +5222,8 @@ export async function dispose(): Promise<void> {
   stopClaudeUsageWatch?.()
   stopClaudeUsageWatch = undefined
   codexSessionFeed?.stop()
+  codexHistoryFeed?.stop()
+  codexHistoryFeed = undefined
   kimiSessionFeed?.stop()
   codexSessionFeed = undefined
   // DSH 的 feed 没有定时器,不用 stop;只把引用放掉,/butler/item/:id/turns 随之回 404。

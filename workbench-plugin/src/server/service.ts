@@ -88,6 +88,12 @@ export interface WorkbenchService {
   setSessionDetail: (agent: AgentId, sessionId: string, detail: { title?: string, activity?: SessionActivity, selfcheck?: SelfcheckView }) => boolean
   /** 上游（Agent 层）掉线：保留快照，只置 stale 并把已接入来源标成离线。 */
   markUpstreamOffline: () => void
+  /**
+   * 某一家的数据源**读得通**(2026-11-30 第五回合 ①):不经会话事件也算接上了(connected / online)。
+   * Codex 新库读通了、这会儿一条在跑的都没有 —— 那是读得到的「空闲」,不该因为没有会话就一直写「读不到」。
+   * 读不通的不调它,`connected` 照旧是 false(界面如实「读不到」)。
+   */
+  noteSourceReadable: (agent: AgentId) => void
   /** 走一拍响铃判定，返回这一拍该响的会话。 */
   tick: () => RingSignal[]
   /** 写入某来源的额度信息，未写入前一律是 unknown（界面据此标"未实测"）。 */
@@ -196,6 +202,13 @@ export function createWorkbenchService(options: WorkbenchServiceOptions = {}): W
       upstreamOffline = false
       try { options.onSessions?.(sessions, now()) }
       catch { /* 台账坏了不连累会话表 */ }
+    },
+
+    noteSourceReadable(agent) {
+      const prev = liveness[agent]
+      if (prev === undefined || (prev.connected && prev.online)) return
+      touched()
+      liveness[agent] = { connected: true, online: true }
     },
 
     markRead(agent, sessionId) {

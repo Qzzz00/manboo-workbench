@@ -51,6 +51,8 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
   /** 台账里此刻还开着的段(不分哪一天开的):「现在」一行在会话列表看不见那一家时读它(2026-11-30 v7 首验)。 */
   const [ongoing, setOngoing] = useState<readonly LedgerSegment[]>([])
   const [open, setOpen] = useState<BandSegment | null>(null)
+  /** 外部自报在等你时点开的那一句(第五回合 ②:单向自报,只看不答)。 */
+  const [report, setReport] = useState<{ source: string, text: string } | null>(null)
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState(EMPTY_DRAFT)
   const [note, setNote] = useState<string | null>(null)
@@ -99,7 +101,8 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
   const colorOf = (source: string): { bg: string, fg: string } => familyOf(source, agentColorOf(state, source))
 
   const pileKeys = useMemo(() => new Set(waitingOf(state).items.map(item => item.key)), [state])
-  const cells = nowCells(state.sessions ?? [], pileKeys, { agents: state.agents, ongoing, nowSec })
+  // 外部自报(第五回合 ②)的失联由服务端按 state.now 判(组装按秒缓存,每秒重算),界面不另起钟:展示台可能在别的设备上。
+  const cells = nowCells(state.sessions ?? [], pileKeys, { agents: state.agents, ongoing, external: state.activity_external, nowSec })
   const ledgerSegments: BandSegment[] = ledger?.date === date ? [...ledger.segments] : []
   const runSegments = (runs?.date === date ? runs.runs : [])
     .map(run => runToSegment(run, tasks, projectName, nowSec))
@@ -176,17 +179,27 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
                 className="ben-wb__tl-now-cell"
                 data-source={cell.source}
                 data-waiting={cell.waiting}
-                {...(cell.text === TIMELINE_COPY.unread ? { title: TIMELINE_COPY.unreadTip } : {})}
+                {...(cell.tip === undefined ? {} : { title: cell.tip })}
               >
                 <i className="ben-wb__tl-swatch" style={{ backgroundColor: family.bg, boxShadow: `inset 0 0 0 1px ${family.fg}` }} aria-hidden />
                 {`${nameOf(cell.source)}·${cell.text}`}
-                {cell.waiting && (
+                {cell.waiting && cell.external !== true && (
                   <button
                     type="button"
                     className="ben-wb__tl-dot"
                     aria-label={`${nameOf(cell.source)} 在等你,点开回答`}
                     title="点开回答"
                     onClick={() => onOpenWaiting(cell.askKey)}
+                  />
+                )}
+                {cell.waiting && cell.external === true && (
+                  // 自报的「在等你」:点开只看它报的那句 —— 工作台替不了它答,不给答的入口。
+                  <button
+                    type="button"
+                    className="ben-wb__tl-dot"
+                    aria-label={`${nameOf(cell.source)} 在等你,点开看它报的那句`}
+                    title="点开看它报的那句"
+                    onClick={() => setReport({ source: cell.source, text: cell.report ?? '(它没说等的是什么)' })}
                   />
                 )}
               </span>
@@ -261,6 +274,7 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
                             data-source={seg.source}
                             data-manual={seg.manual === true}
                             data-dispatched={seg.dispatched === true}
+                            data-external={seg.external === true}
                             style={{ left: `${left}%`, width: `${width}%`, backgroundColor: family.bg, color: family.fg }}
                             aria-label={label}
                             title={label}
@@ -291,6 +305,16 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
             {open.run_status !== undefined && <p>{`派活状态:${RUN_STATUS_WORDS[open.run_status]}`}</p>}
             {open.dispatched === true && <p className="ben-wb__tl-tag">{TIMELINE_COPY.dispatched}</p>}
             {open.manual === true && <p className="ben-wb__tl-tag">{TIMELINE_COPY.manual}</p>}
+            {open.external === true && <p className="ben-wb__tl-tag">{TIMELINE_COPY.externalTag}</p>}
+          </div>
+        </Dialog>
+      )}
+
+      {report !== null && (
+        <Dialog title={`${nameOf(report.source)} 在等你`} onClose={() => setReport(null)} veil={{ baseUrl, fetchImpl }}>
+          <div className="ben-wb__tl-detail">
+            <p className="ben-wb__tl-report">{report.text}</p>
+            <p className="ben-wb__tl-note">{TIMELINE_COPY.reportNote}</p>
           </div>
         </Dialog>
       )}

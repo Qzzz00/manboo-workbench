@@ -263,7 +263,7 @@ import type { AidjService } from './aidj.ts'
 import type { NotesService } from './notes.ts'
 import type { DeskService } from './opsDesk.ts'
 import type { ActivityLedger } from './activityLedger.ts'
-import { ACTIVITY_MANUAL_SOURCES } from './activityLedger.ts'
+import { ACTIVITY_EXTERNAL_SOURCES, ACTIVITY_EXTERNAL_STATES, ACTIVITY_MANUAL_SOURCES } from './activityLedger.ts'
 import type { GraphifyService } from './graphify.ts'
 import type { ArchifyService } from './archify.ts'
 import type { RevealService } from './reveal.ts'
@@ -1785,6 +1785,25 @@ export function isAllowedRemoteAddress(address: string | undefined): boolean {
   const parts = match.slice(1).map(Number)
   if (parts.some(n => n > 255)) return false
   return parts[0] === 127
+}
+
+/**
+ * 私有网段 / 链路本地(2026-11-30 第五回合 ②:Claude 心跳那条免令牌入口只认这些来路)。
+ * IPv4:10/8、172.16/12、192.168/16、169.254/16;IPv6:fc00::/7、fe80::/10;IPv6 映射的 IPv4 剥掉前缀后按 IPv4 判。
+ * 回环另有门,这里不认;运营商 NAT 段(100.64/10)不算;拿不到 / 认不出的一律不算。
+ */
+export function isPrivateNetworkAddress(address: string | undefined): boolean {
+  if (address === undefined || address === '') return false
+  const lower = address.toLowerCase()
+  const bare = lower.startsWith('::ffff:') ? lower.slice('::ffff:'.length) : lower
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(bare)
+  if (v4 !== null) {
+    const [a, b] = v4.slice(1, 3).map(Number) as [number, number]
+    if (v4.slice(1).map(Number).some(n => n > 255)) return false
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+  }
+  if (!bare.includes(':')) return false
+  return /^f[cd][0-9a-f]{0,2}:/.test(bare) || /^fe[89ab][0-9a-f]?:/.test(bare)
 }
 
 /** 地址是不是本机回环。IPv6 映射的 IPv4（::ffff:127.0.0.1）也算。 */
@@ -6175,6 +6194,18 @@ export async function startWorkbenchServer(
    */
   let composeEpoch = 0
   let composeCache: { epoch: number, beat: number, version: number, snapshot: unknown, state: WorkbenchState } | undefined
+  /** Claude 心跳的限频(2026-11-30 第五回合 ②):没有令牌的那一路,每个地址一分钟最多 30 跳。 */
+  const externalBeats = new Map<string, number[]>()
+  function externalBeatAllowed(address: string, nowMs: number): boolean {
+    const recent = (externalBeats.get(address) ?? []).filter(at => nowMs - at < 60_000)
+    if (recent.length >= 30) { externalBeats.set(address, recent); return false }
+    recent.push(nowMs)
+    externalBeats.set(address, recent)
+    if (externalBeats.size > 256) {
+      for (const [key, list] of externalBeats) if (list.every(at => nowMs - at >= 60_000)) externalBeats.delete(key)
+    }
+    return true
+  }
   function invalidateComposeCache(): void {
     composeEpoch += 1
     composeCache = undefined
@@ -6391,10 +6422,13 @@ export async function startWorkbenchServer(
     const quotaSpendItems = quotaViewsNow === undefined || options.quotaSpendTips === undefined
       ? []
       : options.quotaSpendTips.itemsFor(quotaViewsNow, tasksState?.tasks, new Date(base.now))
+    /** 外部自报那几家此刻的样子(第五回合 ②);一家都没报过就整块缺席。 */
+    const externalNow = activity?.externalNow(Math.floor(Date.parse(base.now) / 1000)) ?? []
     const composed: WorkbenchState = {
       ...base,
       // 多人协作区总开关(2026-11-09):桌面与手机都读这一格收起入口,不再各自猜。
       collab_enabled: collabEnabled,
+      ...(externalNow.length === 0 ? {} : { activity_external: externalNow }),
       agents: agentsShown,
       quota: quotaShown,
       ...(installedView === undefined ? {} : { installed_agents: installedView }),
@@ -7771,7 +7805,14 @@ export async function startWorkbenchServer(
      * 而且这条路只在「允许手机在局域网访问」开着时才有人到得了。
      */
     const isApkDownload = req.method === 'GET' && path === '/setup/apk'
-    if (pairing !== undefined && device === undefined && !loopback && !moduleCaller && req.method !== 'OPTIONS' && !isRtcCallback && !isApkDownload && !(req.method === 'POST' && path === '/pair/claim')) {
+    /**
+     * 第四条不要设备令牌的非本机入口(2026-11-30 第五回合 ②):Claude 的心跳 `POST /activity/external`。
+     * Claude 在 Claude 桌面 App 的沙盒虚拟机里干活,从虚拟机到 Mac 走的是 vz NAT(私有网段),虚拟机里没有、也不该有设备令牌。
+     * 收得很窄:只认这一个路径、只认私有网段 / 链路本地来的(公网地址照旧要令牌)、每个地址每分钟限 30 跳(路由里);
+     * 它能做的只有给「现在」一行和台账报一句状态(白名单来源、四态、一句话 ≤ 200 字),碰不到别的。
+     */
+    const isExternalBeat = req.method === 'POST' && path === '/activity/external' && isPrivateNetworkAddress(remoteAddress(req))
+    if (pairing !== undefined && device === undefined && !loopback && !moduleCaller && req.method !== 'OPTIONS' && !isRtcCallback && !isApkDownload && !isExternalBeat && !(req.method === 'POST' && path === '/pair/claim')) {
       // 2026-09-14:经代理去本机后端的 GET 也认 ?token=——手机 WebView 里 <img>/<audio> 拉头像、铃声、
       // Live2D 包时设不了请求头,与 /live 的 WS 是同一个理由。只给这一段路径开,转发前把 token 摘掉(见下)。
       device = await deviceOf(req, req.method === 'GET' && path.startsWith(BUTLER_PROXY_PREFIX))
@@ -11387,6 +11428,33 @@ export async function startWorkbenchServer(
       const asked = new URL(req.url ?? '/', 'http://x').searchParams.get('date') ?? ''
       const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : localDayOf(new Date())
       sendJson(res, 200, { date, segments: await activity.day(date, nowSec), days: await activity.days(), ongoing: activity.current(nowSec) })
+      return
+    }
+    /*
+     * 外部自报(2026-11-30 第五回合 ②):Claude 自己 curl 一条 `{ source, state, activity?, project? }`。
+     * 本机 / 配对设备照常;没有令牌的只认私有网段来的(见上面 isExternalBeat),且每个地址每分钟最多 30 跳。
+     * 回此刻那一家的样子;推一份快照(「现在」一行跟着变)。
+     */
+    if (path === '/activity/external' && req.method === 'POST') {
+      if (!trusted && !isExternalBeat) { sendJson(res, 403, { error: '只认本机,或同一台机器上的虚拟机(私有网段)' }); return }
+      if (activity === undefined) { sendJson(res, 404, { error: '活跃台账未启用' }); return }
+      if (!trusted && !externalBeatAllowed(remoteAddress(req) ?? '', Date.now())) { sendJson(res, 429, { error: '心跳太密了:一个地址一分钟最多 30 跳' }); return }
+      const text = await readBody(req)
+      let body: unknown
+      try { body = JSON.parse(text) } catch { sendJson(res, 400, { error: 'body 不是合法 JSON' }); return }
+      const raw = (body ?? {}) as Record<string, unknown>
+      if (!(ACTIVITY_EXTERNAL_SOURCES as readonly unknown[]).includes(raw.source)) { sendJson(res, 400, { error: `source 只认 ${ACTIVITY_EXTERNAL_SOURCES.join(' / ')}` }); return }
+      if (!(ACTIVITY_EXTERNAL_STATES as readonly unknown[]).includes(raw.state)) { sendJson(res, 400, { error: `state 只认 ${ACTIVITY_EXTERNAL_STATES.join(' / ')}` }); return }
+      if (raw.activity !== undefined && (typeof raw.activity !== 'string' || raw.activity.length > 200)) { sendJson(res, 400, { error: 'activity 要一句话(200 字以内)' }); return }
+      if (raw.project !== undefined && (typeof raw.project !== 'string' || raw.project.length > 80)) { sendJson(res, 400, { error: 'project 要一个项目名(80 字以内)' }); return }
+      const view = activity.external({
+        source: raw.source as string,
+        state: raw.state as (typeof ACTIVITY_EXTERNAL_STATES)[number],
+        ...(typeof raw.activity === 'string' ? { activity: raw.activity } : {}),
+        ...(typeof raw.project === 'string' ? { project: raw.project } : {}),
+      }, Math.floor(Date.now() / 1000))
+      broadcast({ kind: 'snapshot', state: await composeState() })
+      sendJson(res, 200, { ok: true, state: view })
       return
     }
     if (path === '/activity/manual' && req.method === 'POST') {

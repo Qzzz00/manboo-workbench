@@ -208,7 +208,8 @@ describe('/state.template', () => {
     const { url } = await serve({ cwd })
     await post(url, '/template/apply', { id: 'ops' })
     const state = (await getJson(url, '/state')).body as unknown as WorkbenchState
-    expect(state.template?.asset_dirs?.脚本).toBe(`${cwd}/素材/脚本`)
+    // 2026-11-30 账号树:键是「账号/分类」两段
+    expect(state.template?.asset_dirs?.['一地金毛/脚本']).toBe(`${cwd}/素材/一地金毛/脚本`)
   })
 
   it('没接模板服务 → /state.template 整块缺席', async () => {

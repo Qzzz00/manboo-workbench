@@ -20,7 +20,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createUserLayerService, LAYOUT_SEED_MARKER, parseLayoutTemplate } from '../src/server/userLayer.ts'
 import { createTemplateService } from '../src/server/templateStore.ts'
-import { OPS_ASSET_DIRS, PRODUCT_TEMPLATE, TOPIC_DIR, setWorkbenchTemplateSource } from '../src/templates.ts'
+import { OPS_ASSET_CATEGORIES, PRODUCT_TEMPLATE, TOPIC_DIR, setWorkbenchTemplateSource } from '../src/templates.ts'
 import { loadStarterLayoutTemplate, STARTER_LAYOUTS_DIR, STARTER_LAYER_DIR } from './helpers/starterLayer.ts'
 
 const dirs: string[] = []
@@ -201,12 +201,13 @@ describe('起步层对照(读真文件,走真 parser)', () => {
     expect(template.project_source).toBe('accounts')
   })
 
-  it('folders 与本体命名契约逐项相等(TOPIC_DIR、OPS_ASSET_DIRS);files 为空(2026-11-30:收藏网址改由小组件自己管,模板不再预建)', async () => {
+  it('folders 与本体命名契约逐项相等(TOPIC_DIR、OPS_ASSET_CATEGORIES 账号树);files 为空(2026-11-30:收藏网址改由小组件自己管,模板不再预建)', async () => {
     const template = await loadStarterLayoutTemplate()
+    const accounts = ['一地金毛', 'Manboo', '回响实验室']
     expect(template.folders.map(one => one.rel)).toEqual([
       '账号',
       TOPIC_DIR,
-      ...OPS_ASSET_DIRS.map(name => `素材/${name}`),
+      ...accounts.flatMap(acc => OPS_ASSET_CATEGORIES.map(cat => `素材/${acc}/${cat}`)),
     ])
     // 2026-11-30 新契约:起步层 ops.json 的 files 是空的 —— 收藏网址不再由模板预建空文件,
     // 链接经 iPhone 分享流进导入器,素材管理格里的「收藏网址」页签经 GET /module/data 自己读。

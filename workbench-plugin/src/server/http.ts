@@ -10221,7 +10221,7 @@ export async function startWorkbenchServer(
         sendJson(res, 409, { error: '还没配工作目录,选题目录无处可落(设置 → 目录)' })
         return
       }
-      // 七类素材库 = 模板建的文件夹里除了「账号」与「选题」之外那几个。
+      // 素材库 = 模板建的文件夹里除了「账号」与「选题」之外那几个(2026-11-30 账号树起是「账号/分类」两段的九格)。
       const materialDirs = Object.fromEntries(
         Object.entries(dirs ?? {}).filter(([name]) => name !== TOPIC_DIR && name !== '账号'),
       )

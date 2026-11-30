@@ -42,7 +42,7 @@
  * ```
  *
  * `修订/` 与 `审核记录.jsonl` 都**不会**出现在素材清单里:`listTopicAssets` 只读
- * `选题/<名>/素材/` 与七类素材库,选题目录根上的文件它一个都不列。
+ * `选题/<名>/素材/` 与素材库,选题目录根上的文件它一个都不列。
  */
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'

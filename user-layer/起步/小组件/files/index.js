@@ -1,4 +1,12 @@
 /*
+ * ## 2026-11-30:素材入口改「账号树」(维护者拍板:七类平铺分得太细,真机七个文件夹全空)
+ *
+ * 结构收成 `素材/<账号>/<分类>/`(分类固定三类:脚本 / 图片素材 / 视频素材,本体 OPS_ASSET_CATEGORIES)。
+ * 这一格按路径认出账号树:账号一行、点开横展出三类分支、分支上标文件数(读不到就不标,不编数);
+ * 路径不带「素材/<账号>/<分类>」两段的(账号、选题、旧布局那几颗平的)照旧平铺,旧布局没换过来之前不空。
+ * 浏览 / 双击打开 / 复制 / 拖出那一套一个字没动。
+ */
+/*
  * ## 2026-11-30:撤掉「整理与图谱」页签
  *
  * 那一页嵌的是本体 FilesModule(graphify 图谱:把项目文件夹画成可点的关系网,
@@ -176,6 +184,26 @@ const { FilesModule: LegacyFilesModule } = host.builtin
             function dragFile(e,f){try{e.dataTransfer.setData("text/uri-list",`file://${encodeURI(f.path)}`);e.dataTransfer.setData("text/plain",f.path);e.dataTransfer.effectAllowed="copy"}catch{}}
             const activate=f=>f.kind==="dir"?browse(f.path,f.name):openFile(f);
             const entries=[...Object.entries(assetDirs??{}).map(([name,path])=>({name,path,kind:"dir"})),...Object.entries(assetFiles??{}).map(([name,path])=>({name,path,kind:"file"}))];
+            /* 2026-11-30 账号树:素材库从七类平铺收成 `素材/<账号>/<分类>/`(脚本 / 图片素材 / 视频素材)。
+               路径长成 `…/素材/<账号>/<分类>` 的进树(按账号分组、点账号展开三类、类上标文件数);
+               其余(账号、选题,以及旧布局那几颗平的)照旧平铺 —— 旧布局换过来之前这一格不能空。 */
+            const treeGroups=[];const flatEntries=[];
+            for(const f of entries){
+                const m=f.kind==="dir"?f.path.match(/\/素材\/([^/]+)\/([^/]+)$/):null;
+                if(m){let g=treeGroups.find(g=>g.account===m[1]);if(!g){g={account:m[1],cats:[]};treeGroups.push(g)}g.cats.push({name:m[2],path:f.path})}
+                else flatEntries.push(f)}
+            const TREE_KEY="ben-wb:files-tree-account";
+            const [openAccount,setOpenAccount]=useState(()=>{try{return window.localStorage?.getItem(TREE_KEY)||null}catch{return null}});
+            const [counts,setCounts]=useState({});
+            function fetchCounts(g){for(const c of g.cats){if(counts[c.path]!==undefined)continue;
+                post("/files/list",{path:c.path}).then(j=>{setCounts(prev=>prev[c.path]!==undefined?prev:{...prev,[c.path]:Array.isArray(j.entries)?j.entries.length:0})}).catch(()=>{})}}
+            function toggleAccount(g){
+                const next=openAccount===g.account?null:g.account;
+                setOpenAccount(next);
+                try{if(next)window.localStorage?.setItem(TREE_KEY,next);else window.localStorage?.removeItem(TREE_KEY)}catch{}
+                if(next)fetchCounts(g)}
+            /* 展开态记着了(上次正看着哪个账号),回来那一拍把这棵树的文件数补齐。 */
+            useEffect(()=>{if(!openAccount)return undefined;const g=treeGroups.find(g=>g.account===openAccount);if(g)fetchCounts(g);return undefined},[]);
             const all=inbox?.items??[];
             const files=all.filter(f=>!query.trim()||f.name.toLowerCase().includes(query.trim().toLowerCase()));
             const css=`.creator-files{min-height:0;flex:1;display:flex;flex-direction:column;overflow:hidden;color:var(--wb-ink);font-size:12px;line-height:1.6}.creator-files *{box-sizing:border-box}.creator-files button{font:inherit;color:inherit;cursor:pointer}.cf-tabs{flex:none;display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.cf-tabs button{display:inline-flex;align-items:center;gap:6px;min-height:29px;padding:5px 9px;border:0;border-radius:6px;background:var(--wb-soft);font-size:11px}.cf-tabs button[aria-pressed=true]{font-weight:600}.cf-tabs button:hover{background:var(--wb-field)}.cf-library{min-height:0;flex:1;display:flex;flex-direction:column}.cf-grid{flex:none;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.cf-folder{display:inline-flex;align-items:center;gap:6px;min-height:29px;padding:5px 9px;border:0;border-radius:6px;background:var(--wb-soft);font-size:11px}.cf-folder:hover{background:var(--wb-field)}.creator-files [data-selected=true]{font-weight:600}.creator-files button:disabled{cursor:wait;opacity:.6}.cf-icon{flex:none;display:flex;color:var(--wb-sub)}.cf-search{flex:none;display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 9px;border-radius:6px;background:var(--wb-soft);color:var(--wb-sub)}.cf-search input{flex:1;min-width:0;padding:0;border:0;outline:none;background:transparent;color:var(--wb-ink);font:400 11px/1.5 var(--wb-font)}.cf-search input::placeholder{color:var(--wb-faint)}.cf-list{min-height:0;flex:1;overflow:auto;scrollbar-width:thin}.cf-file{display:flex;align-items:center;gap:10px;width:100%;min-width:0;padding:10px 0;border:0;border-bottom:var(--wb-hair) solid var(--wb-line);border-radius:0;background:transparent;text-align:left}.cf-file:last-child{border-bottom:0}.cf-file:hover .cf-file-name{text-decoration:underline}.cf-file-copy{min-width:0;flex:1}.cf-file-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500}.cf-file-path{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;color:var(--wb-faint);font-size:10px}.cf-arrow{flex:none;display:flex;color:var(--wb-faint)}.cf-status{flex:none;margin:0 0 10px;padding:7px 10px;border-left:2px solid var(--wb-line);background:var(--wb-soft);font-size:11px;overflow-wrap:anywhere}.cf-status small{display:block;margin-top:3px;color:var(--wb-faint);font-size:10px}.cf-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:95px;padding:18px 14px;text-align:center}.cf-empty>svg{width:22px;height:22px;margin-bottom:3px;color:var(--wb-faint)}.cf-empty strong{font-size:13px;font-weight:600}.cf-empty p{max-width:280px;margin:0;color:var(--wb-sub);font-size:11px;line-height:1.7}.cf-empty button{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 9px;border:var(--wb-hair) solid var(--wb-line);border-radius:6px;background:transparent;font-size:11px}.cf-error{flex:none;margin:12px 0 0;padding:7px 10px;border-left:2px solid var(--dsw-alias-state-error-primary);background:var(--wb-soft);color:var(--dsw-alias-state-error-primary);font-size:11px}.cf-zone{flex:none;margin:12px 0 0;padding:0 2px;color:var(--wb-faint);font-size:10px;font-weight:600;letter-spacing:.08em}.cf-links-bar{flex:none;display:flex;justify-content:flex-end;margin-bottom:6px}.cf-links-bar button{padding:3px 9px;border:var(--wb-hair) solid var(--wb-line);border-radius:6px;background:transparent;font-size:10.5px;color:var(--wb-sub)}.cf-links-bar button:hover{background:var(--wb-field)}.cf-grip{flex:none;color:var(--wb-faint);cursor:grab;font-size:12px}.cf-zone-sel{flex:none;max-width:88px;padding:2px 4px;border:var(--wb-hair) solid var(--wb-line);border-radius:5px;background:var(--wb-soft);color:var(--wb-sub);font-size:10px}.cf-zone-input{flex:none;width:88px;padding:2px 6px;border:var(--wb-hair) solid var(--wb-line);border-radius:5px;background:var(--wb-field);color:var(--wb-ink);font-size:10px}
@@ -206,7 +234,17 @@ const { FilesModule: LegacyFilesModule } = host.builtin
 .ben-wb .creator-files .cf-browse-head{display:flex;align-items:center;gap:10px}
 .ben-wb .creator-files .cf-back{padding:4px 9px;border:0;border-radius:6px;background:var(--wb-soft);font-size:11px}
 .ben-wb .creator-files .cf-back:hover{background:var(--wb-field)}
-.ben-wb .creator-files .cf-browse-name{font-size:12px;font-weight:600}`;
+.ben-wb .creator-files .cf-browse-name{font-size:12px;font-weight:600}
+/* 2026-11-30 账号树:账号一行 + 展开的三类分支;文件数读不到就不标(不编数)。 */
+.ben-wb .creator-files .cf-tree{flex:none;display:flex;flex-direction:column;gap:2px;margin-bottom:12px}
+.ben-wb .creator-files .cf-account-head{display:flex;align-items:center;gap:6px;width:100%;min-height:29px;padding:5px 9px;border:0;border-radius:6px;background:var(--wb-soft);color:var(--wb-ink);font-size:11.5px;font-weight:600;text-align:left}
+.ben-wb .creator-files .cf-account-head:hover{background:var(--wb-field)}
+.ben-wb .creator-files .cf-account-head .cf-icon{transition:transform .12s ease}
+.ben-wb .creator-files .cf-account-head[aria-expanded=true] .cf-icon{transform:rotate(90deg)}
+.ben-wb .creator-files .cf-branches{display:flex;flex-direction:column;gap:2px;margin:2px 0 6px 16px;padding-left:12px;border-left:var(--wb-hair) solid var(--wb-line)}
+.ben-wb .creator-files .cf-branch{display:flex;align-items:center;gap:6px;min-height:26px;padding:4px 8px;border:0;border-radius:6px;background:transparent;color:var(--wb-ink);font-size:11px;text-align:left}
+.ben-wb .creator-files .cf-branch:hover{background:var(--wb-soft)}
+.ben-wb .creator-files .cf-count{margin-left:auto;color:var(--wb-faint);font-size:10px}`;
             const ico=name=>Icon?h(Icon,{name,size:16}):null;
             const fileIcon=kind=>ico(kind==="dir"?"folder":"file-text");
             const row=f=>h("div",{className:"cf-file","data-kind":f.kind,"data-selected":selected===f.path,draggable:f.kind==="file",onDragStart:e=>dragFile(e,f)},
@@ -225,7 +263,13 @@ const { FilesModule: LegacyFilesModule } = host.builtin
             return h(ModuleBox,{...box},h("section",{className:"ben-wb__card ben-wb__card--fill","aria-labelledby":headingId},head,h("style",{},css),h("div",{className:"creator-files"},
                 h("div",{className:"cf-tabs"},h("button",{type:"button","aria-pressed":mode==="library",onClick:()=>setMode("library")},ico("folder"),"素材入口"),h("button",{type:"button","aria-pressed":mode==="links",onClick:()=>setMode("links")},ico("list-checks"),"收藏网址")),
                 mode==="links"?linksView():(openDir?browseView():h("div",{className:"cf-library"},
-                    entries.length>0&&h("div",{className:"cf-grid","aria-label":"素材分类"},...entries.map(f=>h("button",{type:"button",className:"cf-folder",title:f.path,"aria-label":`打开${f.name}`,disabled:busy,"data-selected":selected===f.path,onClick:()=>activate(f)},h("span",{className:"cf-icon"},fileIcon(f.kind)),h("span",{},f.name)))),
+                    treeGroups.length>0&&h("div",{className:"cf-tree","aria-label":"素材账号树"},...treeGroups.map(g=>h("div",{className:"cf-account",key:g.account},
+                        h("button",{type:"button",className:"cf-account-head","aria-expanded":openAccount===g.account,"aria-label":`展开${g.account}`,onClick:()=>toggleAccount(g)},
+                            h("span",{className:"cf-icon"},ico("chevron-right")),h("span",{className:"cf-account-name"},g.account)),
+                        openAccount===g.account&&h("div",{className:"cf-branches"},...g.cats.map(c=>h("button",{type:"button",className:"cf-branch",key:c.path,title:c.path,"aria-label":`打开${g.account}的${c.name}`,disabled:busy,onClick:()=>browse(c.path,`${g.account} · ${c.name}`)},
+                            h("span",{className:"cf-icon"},ico("folder")),h("span",{className:"cf-branch-name"},c.name),
+                            counts[c.path]!==undefined&&h("span",{className:"cf-count"},String(counts[c.path])))))))),
+                    flatEntries.length>0&&h("div",{className:"cf-grid","aria-label":"素材分类"},...flatEntries.map(f=>h("button",{type:"button",className:"cf-folder",title:f.path,"aria-label":`打开${f.name}`,disabled:busy,"data-selected":selected===f.path,onClick:()=>activate(f)},h("span",{className:"cf-icon"},fileIcon(f.kind)),h("span",{},f.name)))),
                     feedback&&h("div",{className:"cf-status",role:"status","aria-live":"polite"},feedback,h("small",{},selected)),
                     h("label",{className:"cf-search"},ico("scan-search"),h("input",{type:"search",placeholder:`搜索 ${all.length} 项待整理文件`,"aria-label":"搜索待整理文件",value:query,onChange:e=>setQuery(e.target.value)})),
                     files.length?h("div",{className:"cf-list"},...files.map(row)):query.trim()?empty("没有找到匹配项","换一个词，或清除搜索。","清除搜索",()=>setQuery(""),"scan-search"):empty("还没有待整理文件","收件箱里来了新文件，会列在这里。","","","folder"),

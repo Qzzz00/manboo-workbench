@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { OPS_SKILLS, OPS_SKILL_DIR, opsSkillDoc } from '../src/server/opsSkills.ts'
 import {
-  OPS_ASSET_DIRS, OPS_FAVORITES_REL, TOPIC_ASSET_SUBDIR, TOPIC_DELIVERABLE_FILES, TOPIC_DIR,
+  OPS_ASSET_CATEGORIES, OPS_FAVORITES_REL, TOPIC_ASSET_SUBDIR, TOPIC_DELIVERABLE_FILES, TOPIC_DIR,
 } from '../src/templates.ts'
 import { TOPIC_STAGES } from '../src/protocol.ts'
 import { ACCOUNTS_DIR_NAME, ACCOUNT_FIELDS, ACCOUNT_FILE_NAME, ACCOUNT_NOTES_DIR } from '../src/server/accounts.ts'
@@ -188,7 +188,7 @@ describe('docs/技能/运营-*.md 正文里的路径,与两处定义逐条对得
     }
   })
 
-  it('文本里的 `素材/…`:收藏网址那一份与七类素材库都对得上', () => {
+  it('文本里的 `素材/…`:收藏网址那一份与素材库分类都对得上', () => {
     for (const { rel, text } of opsSkillDocs()) {
       for (const path of pathsIn(text, TOPIC_ASSET_SUBDIR)) {
         const rest = path.slice(`${TOPIC_ASSET_SUBDIR}/`.length)
@@ -197,10 +197,12 @@ describe('docs/技能/运营-*.md 正文里的路径,与两处定义逐条对得
           expect(path, `${rel} 里的 ${path} 不是 OPS_FAVORITES_REL`).toBe(OPS_FAVORITES_REL)
           continue
         }
-        const dir = rest.replace(/\/$/, '')
+        // 2026-11-30 账号树:`素材/<账号>/<分类>` —— 钉的是最后一段落在三类分类里
+        // (账号名是用户层的事,技能文档写 `<账号>` 占位,上面那行 startsWith('<') 已放行)。
+        const dir = rest.replace(/\/$/, '').split('/').pop() as string
         expect(
-          (OPS_ASSET_DIRS as readonly string[]).includes(dir),
-          `${rel} 里的 ${path} 不在 OPS_ASSET_DIRS 七类里`,
+          (OPS_ASSET_CATEGORIES as readonly string[]).includes(dir),
+          `${rel} 里的 ${path} 的最后一段不在 OPS_ASSET_CATEGORIES 三类里`,
         ).toBe(true)
       }
     }

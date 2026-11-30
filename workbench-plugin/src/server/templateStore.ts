@@ -346,7 +346,9 @@ export function templateStateView(
   if (opts.butlerCwd !== undefined && opts.butlerCwd !== '') {
     for (const folder of template.folders) {
       if (!isSafeTemplateRel(folder.rel)) continue
-      const name = folder.rel.split('/').pop() as string
+      // 键 = 去掉第一级的相对路径(`素材/一地金毛/脚本` → `一地金毛/脚本`);单层照原名。
+      // 2026-11-30 账号树:三个账号各有一个「脚本」,照旧取 basename 会撞名互相盖掉。
+      const name = folder.rel.split('/').slice(1).join('/') || folder.rel
       assetDirs[name] = `${opts.butlerCwd}/${folder.rel}`
     }
   }

@@ -21,7 +21,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WorkbenchOverlay, type MinimalWebSocket, type WorkbenchOverlayProps } from '../src/client/Workbench.tsx'
 import { createWorkbenchStore } from '../src/client/store.ts'
 import type { ProjectsState, TaskView, TemplateStateView, WorkbenchState } from '../src/protocol.ts'
-import { OPS_ASSET_DIRS, DEFAULT_MODULE_TITLES } from '../src/templates.ts'
+import { DEFAULT_MODULE_TITLES } from '../src/templates.ts'
 import { loadLegacyOpsLayoutTemplate } from './helpers/starterLayer.ts'
 import { TOPIC_STAGES } from '../src/protocol.ts'
 import { TOPIC_OTHERS_LANE } from '../src/client/TodoModule.tsx'
@@ -729,9 +729,11 @@ describe('⑥ 素材管理:七个固定子文件夹', () => {
     const names = [...(row?.querySelectorAll('button') ?? [])]
       .map(n => (n.getAttribute('aria-label') ?? '').replace(/^打开/, ''))
     // 「账号」那个文件夹也在模板的 folders 里,但它不是素材 —— 这一行按 asset_dirs 的顺序出,
-    // 账号排在最前面(模板里它就在第一条)。这里只确认七个素材子文件夹一个不少、顺序对。
-    for (const dir of OPS_ASSET_DIRS) expect(names).toContain(dir)
-    expect(names.filter(n => (OPS_ASSET_DIRS as readonly string[]).includes(n ?? ''))).toEqual([...OPS_ASSET_DIRS])
+    // 账号排在最前面(模板里它就在第一条)。这里只确认冻结旧布局那七个素材子文件夹一个不少、顺序对。
+    // (七个名字从冻结夹具的 folders 里取,不再用本体那个已退役的 OPS_ASSET_DIRS —— 2026-11-30 账号树。)
+    const legacyDirs = OPS_TEMPLATE.folders.map(f => f.rel).filter(rel => rel.startsWith('素材/')).map(rel => rel.split('/').pop() as string)
+    for (const dir of legacyDirs) expect(names).toContain(dir)
+    expect(names.filter(n => legacyDirs.includes(n ?? ''))).toEqual(legacyDirs)
   })
 
   it('点一个 → 在这一格里列出(POST /files/list 带那个绝对路径),不弹 Finder', async () => {
@@ -756,6 +758,54 @@ describe('⑥ 素材管理:七个固定子文件夹', () => {
     expect(calls.find(c => c.url.endsWith('/files/list'))?.body)
       .toEqual({ path: '/Users/example/运营/素材/脚本' })
     expect(calls.some(c => c.url.endsWith('/files/reveal'))).toBe(false)
+  })
+
+  /*
+   * 2026-11-30 账号树(维护者拍板,素材库收成 `素材/<账号>/<分类>/`):
+   * 路径带「素材/<账号>/<分类>」两段的进树 —— 账号一行、点开出三类分支、分支上标文件数;
+   * 账号、选题(单层)照旧平铺。点分类进格内浏览,标题带账号名。
+   */
+  it('账号树:三个账号各一棵树,点开出三类,点类进那一格', async () => {
+    // 前面那几条把「打开着的文件夹 / 展开着的账号」记进了 localStorage(组件本来就记),
+    // 这里清掉,不然这一格一进来就在浏览态,树根本不露面。
+    window.localStorage.clear()
+    const calls: { url: string, body: unknown }[] = []
+    const base0 = templateStateView(OPS_TEMPLATE, { butlerCwd: '/Users/example/运营', hasBackup: true })
+    const tree: Record<string, string> = { '账号': '/Users/example/运营/账号', '选题': '/Users/example/运营/选题' }
+    for (const acc of ['一地金毛', 'Manboo', '回响实验室']) {
+      for (const cat of ['脚本', '图片素材', '视频素材']) tree[`${acc}/${cat}`] = `/Users/example/运营/素材/${acc}/${cat}`
+    }
+    const p = props(opsState({ template: { ...base0, asset_dirs: tree } }), calls)
+    const base = p.serviceFetch as (url: string, init?: RequestInit) => Promise<Response>
+    p.serviceFetch = (async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(url).endsWith('/files/list')) {
+        calls.push({ url: String(url), body: JSON.parse(String(init.body)) })
+        return { ok: true, json: async () => ({ ok: true, truncated: false, entries: [] }) } as unknown as Response
+      }
+      return base(url, init)
+    }) as typeof fetch
+    setViewport(2560, 1440)
+    render(<WorkbenchOverlay {...p} />)
+    await screen.findByRole('heading', { name: '工作台' })
+    await waitFor(() => expect(document.querySelector('.ben-wb__land-deck')).not.toBeNull())
+    // 三个账号各一颗,没点开之前分类不露面
+    for (const acc of ['一地金毛', 'Manboo', '回响实验室']) {
+      expect(screen.getByRole('button', { name: `展开${acc}` })).toBeTruthy()
+    }
+    expect(screen.queryByRole('button', { name: '打开一地金毛的脚本' })).toBeNull()
+    // 点开「一地金毛」→ 三类分支出来,并去数每一类的文件数(三条 /files/list)
+    act(() => { screen.getByRole('button', { name: '展开一地金毛' }).click() })
+    await waitFor(() => expect(screen.getByRole('button', { name: '打开一地金毛的脚本' })).toBeTruthy())
+    await waitFor(() => expect(calls.filter(c => c.url.endsWith('/files/list'))).toHaveLength(3))
+    // 账号、选题两棵单层的照旧平铺,不进树
+    expect(screen.getByRole('button', { name: '打开账号' })).toBeTruthy()
+    // 点「脚本」→ 格内列出那一类的目录(不弹 Finder),标题把账号带上
+    act(() => { screen.getByRole('button', { name: '打开一地金毛的脚本' }).click() })
+    await waitFor(() => expect(calls.filter(c => c.url.endsWith('/files/list'))).toHaveLength(4))
+    expect(calls.filter(c => c.url.endsWith('/files/list')).at(-1)?.body)
+      .toEqual({ path: '/Users/example/运营/素材/一地金毛/脚本' })
+    expect(calls.some(c => c.url.endsWith('/files/reveal'))).toBe(false)
+    await waitFor(() => expect(document.querySelector('.cf-browse-name')?.textContent).toBe('一地金毛 · 脚本'))
   })
 
   /*

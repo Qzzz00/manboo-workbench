@@ -16,13 +16,13 @@
  *     复盘.md                 ← 「复盘」那一段
  *     素材/                   ← 这条选题自己的素材(图、视频、参考文件)
  *   素材/{选题池,脚本,图片素材,视频素材,文件素材,设计素材,成片}/
- *                             ← 白板上的七类素材库。**按文件名前缀**认领给选题
+ *                             ← 素材库(2026-11-30 起按账号分树:`素材/<账号>/<分类>/`)。**按文件名前缀**认领给选题
  * ```
  *
  * ## 「关联」是怎么认出来的 —— 两条,都不猜
  *
  * 1. 放在 `选题/<名>/素材/` 里的,**都是**这条选题的;
- * 2. 放在七类素材库里、**文件名以选题名开头**的(`露营锅具怎么选-封面.png`),算这条选题的。
+ * 2. 放在素材库(哪个账号的哪一类都行)里、**文件名以选题名开头**的(`露营锅具怎么选-封面.png`),算这条选题的。
  *
  * 没有第三条。没有"看起来像"、没有按修改时间猜、没有模糊匹配 —— 一个把别人的素材
  * 算到这条选题头上的清单,比一个空清单更糟(D13)。这条规则要写进界面,让人知道
@@ -42,7 +42,7 @@ export { TOPIC_DIR, TOPIC_ASSET_SUBDIR } from '../templates.ts'
 import { TOPIC_ASSET_SUBDIR } from '../templates.ts'
 import { isSafeDeckName } from './deckRun.ts'
 
-/** 一个素材文件。`from` 是它在哪儿找到的(选题自己的目录,或七类素材库里的哪一类)。 */
+/** 一个素材文件。`from` 是它在哪儿找到的(选题自己的目录,或素材库里的哪一格「账号/分类」)。 */
 export interface TopicAssetFile {
   name: string
   path: string
@@ -95,7 +95,7 @@ async function filesIn(dir: string): Promise<string[] | undefined> {
 export interface ListTopicAssetsOptions {
   /** `<工作目录>/选题` 的绝对路径。 */
   topicsDir: string
-  /** 七类素材库的绝对路径,键是那一类叫什么(来自 `/state.template.asset_dirs`)。 */
+  /** 素材库的绝对路径,键是「账号/分类」两段(来自 `/state.template.asset_dirs`,2026-11-30 账号树)。 */
   materialDirs: Readonly<Record<string, string>>
   names: readonly string[]
   /** 一条选题最多列几个文件。超了截断并说出来。 */
@@ -110,7 +110,7 @@ const DEFAULT_MAX_PER_TOPIC = 200
  */
 export async function listTopicAssets(opts: ListTopicAssetsOptions): Promise<TopicAssetsView[]> {
   const max = opts.maxPerTopic ?? DEFAULT_MAX_PER_TOPIC
-  // 七类素材库只读一遍,不是每条选题读一遍。
+  // 素材库只读一遍,不是每条选题读一遍。
   const library = new Map<string, string[]>()
   const libraryErrors: string[] = []
   for (const [label, dir] of Object.entries(opts.materialDirs)) {

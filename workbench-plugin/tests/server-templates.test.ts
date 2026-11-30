@@ -13,7 +13,7 @@ import type { WorkbenchLayout } from '../src/protocol.ts'
 import { LAYOUT_MODULE_IDS } from '../src/protocol.ts'
 import { DEFAULT_LANDSCAPE_MODULES, DEFAULT_LAYOUT } from '../src/client/layout.ts'
 import {
-  DEFAULT_MODULE_TITLES, OPS_ASSET_DIRS, OPS_FAVORITES_REL,
+  DEFAULT_MODULE_TITLES, OPS_ASSET_CATEGORIES, OPS_FAVORITES_REL,
   PRODUCT_TEMPLATE, setWorkbenchTemplateSource, templateById, templateModuleTitle,
 } from '../src/templates.ts'
 import { loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
@@ -215,14 +215,15 @@ describe('模板定义', () => {
     expect(OPS_STAGES.length).toBe(8)
   })
 
-  // 2026-09-21 选题池:多了一个 `选题`(一条选题一个文件夹,见 server/topicAssets.ts
-  // 顶上那段目录约定)。**`素材/选题池` 原样留着** —— 它是白板上七类素材库之一,
-  // 已经在用户盘上建出来了,改名或搬走要动人家已有的文件。
-  it('运营模板在工作目录下要建的是 账号 + 选题 + 素材下七个固定子文件夹', () => {
+  // 2026-11-30 账号树(维护者拍板):素材库从七类平铺收成 `素材/<账号>/<分类>/`。
+  // 账号名在用户层布局里,本体只认三类分类(OPS_ASSET_CATEGORIES);这里钉的是起步层
+  // 那一份真文件的逐项内容 —— 账号加退、分类改名,都得先过这条。
+  it('运营模板在工作目录下要建的是 账号 + 选题 + 素材下 3 账号 × 3 分类', () => {
+    const accounts = ['一地金毛', 'Manboo', '回响实验室']
     expect(OPS_TEMPLATE.folders.map(f => f.rel)).toEqual([
       '账号',
       '选题',
-      ...OPS_ASSET_DIRS.map(name => `素材/${name}`),
+      ...accounts.flatMap(acc => OPS_ASSET_CATEGORIES.map(cat => `素材/${acc}/${cat}`)),
     ])
   })
 
@@ -409,18 +410,18 @@ describe('apply', () => {
     expect((await service.apply(7)).ok).toBe(false)
   })
 
-  it('配了工作目录:七个素材子文件夹 + 账号,只建不删', async () => {
+  it('配了工作目录:素材下 3 账号 × 3 分类 + 账号 + 选题,只建不删', async () => {
     const cwd = await tmpDir('cwd-')
     // 先在其中一个里放一个文件:apply 之后它必须还在(「只建不删」)。
-    await mkdir(join(cwd, '素材/脚本'), { recursive: true })
-    await writeFile(join(cwd, '素材/脚本/旧稿.md'), '别动我')
+    await mkdir(join(cwd, '素材/一地金毛/脚本'), { recursive: true })
+    await writeFile(join(cwd, '素材/一地金毛/脚本/旧稿.md'), '别动我')
     const { service } = await makeService({ cwd })
     const result = await service.apply('ops')
     // 2026-11-30 新契约:不再预建收藏网址.md(小组件自己管),folders_made 只剩文件夹。
     expect(result.folders_made).toEqual(OPS_TEMPLATE.folders.map(f => f.rel))
     expect(result.folder_errors).toEqual([])
-    expect(await readFile(join(cwd, '素材/脚本/旧稿.md'), 'utf8')).toBe('别动我')
-    expect((await readdir(join(cwd, '素材'))).sort()).toEqual([...OPS_ASSET_DIRS].sort())
+    expect(await readFile(join(cwd, '素材/一地金毛/脚本/旧稿.md'), 'utf8')).toBe('别动我')
+    expect((await readdir(join(cwd, '素材'))).sort()).toEqual(['Manboo', '一地金毛', '回响实验室'].sort())
   })
 
   it('收藏网址不再由模板预建空文件(2026-11-30:改由小组件自己管,经 /module/data 读导入清单)', async () => {
@@ -653,7 +654,9 @@ describe('/state.template 那一块', () => {
     expect(view.module_titles.files).toBe('素材管理')
     expect(view.module_titles.projects).toBe('项目时间带')
     expect(view.module_titles.notes).toBe('随手记')
-    expect(view.asset_dirs?.脚本).toBe('/Users/x/运营/素材/脚本')
+    // 2026-11-30 账号树:键是「账号/分类」两段;单层目录(账号、选题)照原名。
+    expect(view.asset_dirs?.['一地金毛/脚本']).toBe('/Users/x/运营/素材/一地金毛/脚本')
+    expect(view.asset_dirs?.['回响实验室/视频素材']).toBe('/Users/x/运营/素材/回响实验室/视频素材')
     expect(view.asset_dirs?.账号).toBe('/Users/x/运营/账号')
     expect(view.board_lanes).toEqual(OPS_STAGES)
     expect(view.has_backup).toBe(true)
@@ -691,7 +694,7 @@ describe('GET /template 那一份', () => {
     const ops = detail.templates.find(t => t.id === 'ops')
     expect(ops?.apps.map(a => a.label)).toEqual(['ChatGPT', '豆包办公', '剪映', '可灵', '小红书', '可画'])
     expect(ops?.apps.find(a => a.label === '剪映')?.note).toContain('未查到')
-    expect(ops?.folders).toContain('素材/成片')
+    expect(ops?.folders).toContain('素材/Manboo/视频素材')
     expect(ops?.board_lanes).toEqual(OPS_STAGES)
   })
 })

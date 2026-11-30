@@ -13,7 +13,7 @@ import { act } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FilesModule } from '../src/client/FilesModule.tsx'
 import { templateStateView } from '../src/server/templateStore.ts'
-import { OPS_ASSET_DIRS, OPS_FAVORITES_NAME, PRODUCT_TEMPLATE } from '../src/templates.ts'
+import { OPS_ASSET_CATEGORIES, OPS_FAVORITES_NAME, PRODUCT_TEMPLATE } from '../src/templates.ts'
 import { loadStarterLayoutTemplate } from './helpers/starterLayer.ts'
 
 const OPS_TEMPLATE = await loadStarterLayoutTemplate()
@@ -60,13 +60,15 @@ describe('第八格「收藏网址」', () => {
     expect(document.querySelector('.ben-wb__assets')).toBeNull()
   })
 
-  it('运营模板:七个文件夹在前,收藏网址在最后,而且标着自己是个文件', () => {
+  it('运营模板:素材文件夹在前,收藏网址在最后,而且标着自己是个文件', () => {
+    // 2026-11-30 账号树:asset_dirs 的键是「账号/分类」两段;内置这一格(兜底)原样平铺。
+    const assetDirs = Object.fromEntries(OPS_ASSET_CATEGORIES.map(cat => [`一地金毛/${cat}`, `/Users/example/运营/素材/一地金毛/${cat}`]))
     mount({
-      assetDirs: Object.fromEntries(OPS_ASSET_DIRS.map(name => [name, `/Users/example/运营/素材/${name}`])),
+      assetDirs,
       assetFiles: { [OPS_FAVORITES_NAME]: '/Users/example/运营/素材/收藏网址.md' },
     })
     const names = [...document.querySelectorAll('.ben-wb__assets button')].map(node => node.textContent)
-    expect(names).toEqual([...OPS_ASSET_DIRS, OPS_FAVORITES_NAME])
+    expect(names).toEqual([...Object.keys(assetDirs), OPS_FAVORITES_NAME])
     expect(screen.getByRole('button', { name: OPS_FAVORITES_NAME })).toHaveAttribute('data-kind', 'file')
   })
 
@@ -93,8 +95,12 @@ describe('服务端那一份 asset_files', () => {
     // 起步层 ops.json 的 files 是空的,asset_files 跟着整块缺席;
     // 内置素材管理的「收藏网址」按钮不画,用户层那一格用自己的「收藏网址」页签。
     expect(view.asset_files).toBeUndefined()
-    // 七个文件夹那一份不受影响(账号也在 folders 里,所以这里只看素材那七个都在)
-    for (const dir of OPS_ASSET_DIRS) expect(view.asset_dirs?.[dir]).toBe(`/Users/example/运营/素材/${dir}`)
+    // 素材那一份不受影响:账号树的键是「账号/分类」两段,值是逐层的绝对路径
+    // (2026-11-30;两个账号各有一个「脚本」,basename 撞名那一版已经没了)
+    const accounts = ['一地金毛', 'Manboo', '回响实验室']
+    for (const acc of accounts) for (const cat of OPS_ASSET_CATEGORIES) {
+      expect(view.asset_dirs?.[`${acc}/${cat}`]).toBe(`/Users/example/运营/素材/${acc}/${cat}`)
+    }
   })
 
   it('做产品模板 → 整块缺席', () => {

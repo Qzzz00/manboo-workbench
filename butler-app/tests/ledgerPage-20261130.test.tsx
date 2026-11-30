@@ -37,12 +37,12 @@ function rec(id: string, kind: DeskCostRecord['kind'], tool: DeskCostRecord['too
 
 const SUMMARY: DeskSummary = { balance: 1065, month: '2026-11', month_topup: 1065, month_spend: 0 };
 
-function withDesk(cost: DeskCostRecord[], summary: DeskSummary | undefined = SUMMARY): WorkbenchState {
+function withDesk(cost: DeskCostRecord[], summary: DeskSummary | null = SUMMARY): WorkbenchState {
   return {
     ...emptyState(),
     now: '2026-11-30T04:00:00.000Z',
     stale: false,
-    desk: { goals: { week: '', month: '' }, cost, today_order: [], ...(summary === undefined ? {} : { summary }) },
+    desk: { goals: { week: '', month: '' }, cost, today_order: [], ...(summary === null ? {} : { summary }) },
   };
 }
 
@@ -179,7 +179,7 @@ describe('手机 · 记账', () => {
   });
 
   it('⑦ 电脑上的工作台还是旧版(desk 有、summary 没有)→ 不让记,说清先升级', () => {
-    mount(withDesk(THREE, undefined));
+    mount(withDesk(THREE, null));
     expect(screen.getByText(LEDGER_COPY.old)).toBeTruthy();
     expect(screen.queryByRole('button', { name: LEDGER_COPY.add })).toBeNull();
   });

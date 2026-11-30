@@ -58,6 +58,34 @@ describe('台账只记他在 Claude / Codex / Kimi 窗口里的会话', () => {
     expect(segments.map(one => `${one.source}:${one.session_id}`).sort()).toEqual(['claude:s-1', 'codex:c-1', 'kimi:k-1'])
   })
 
+  it('★ 此刻还开着的段(不分哪一天开的):带着最新那句在做的事;收了就不在了', async () => {
+    const ledger = createActivityLedger({ dir: tmp() })
+    const yesterdayLate = T0 - 10 * 3600 - 10 * 60 // 前一天 23:50
+    const record = (status: string, activity: string) => ({
+      'kimi:k-1': { agent: 'kimi', session_id: 'k-1', project: '工作台修复', status, status_since: yesterdayLate, unread: false, activity: { line: activity, at: new Date(T0 * 1000).toISOString() } },
+    }) as unknown as SessionStore
+    ledger.observe(record('running', '跑整包'), yesterdayLate)
+    ledger.observe(record('running', '修时间带'), T0)
+    expect(ledger.current(T0 + 60)).toEqual([expect.objectContaining({ source: 'kimi', session_id: 'k-1', project: '工作台修复', start: yesterdayLate, end: T0 + 60, ongoing: true, activity: '修时间带' })])
+    // 那一段记在开始那天的账里:今天这一页的 segments 里没有它,但「此刻开着」里有。
+    await ledger.flush()
+    expect(await ledger.day(DAY, T0 + 60)).toEqual([])
+    ledger.observe(record('waiting', '修时间带'), T0 + 120)
+    expect(ledger.current(T0 + 180)).toEqual([])
+  })
+
+  it('★ GET /activity/day 回包带 ongoing(「现在」一行用;不分查的是哪一天)', async () => {
+    const ledger = createActivityLedger({ dir: tmp() })
+    const nowSec = Math.floor(Date.now() / 1000)
+    const service = createWorkbenchService({ now: () => nowSec, onSessions: (store, sec) => ledger.observe(store, sec) })
+    service.applyEvent({ agent: 'kimi', session_id: 'k-9', project: '工作台修复', type: 'running', ts: nowSec, activity: { line: '跑整包', at: new Date(nowSec * 1000).toISOString() } } as never)
+    const server = await startWorkbenchServer({ port: 0, service, tickIntervalMs: 0, activity: ledger })
+    servers.push(server)
+    const body = await (await fetch(`${server.url}/activity/day?date=2026-11-20`)).json() as { segments: unknown[], ongoing: { source: string, session_id: string, activity?: string }[] }
+    expect(body.segments).toEqual([])
+    expect(body.ongoing).toEqual([expect.objectContaining({ source: 'kimi', session_id: 'k-9', activity: '跑整包' })])
+  })
+
   it('来源表就是这三家(Gemini 本期不接,结构预留:以后加一个字)', () => {
     expect([...ACTIVITY_SESSION_SOURCES].sort()).toEqual(['claude', 'codex', 'kimi'])
   })

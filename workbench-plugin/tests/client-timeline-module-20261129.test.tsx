@@ -80,15 +80,16 @@ function workbenchState(over: Partial<WorkbenchState> = {}): WorkbenchState {
 
 type Call = { url: string, method: string, body?: Record<string, unknown> }
 
-function paint(opts: { days?: Record<string, LedgerSegment[]>, runs?: Record<string, RunSegment[]>, state?: WorkbenchState, full?: boolean } = {}) {
+function paint(opts: { days?: Record<string, LedgerSegment[]>, runs?: Record<string, RunSegment[]>, state?: WorkbenchState, full?: boolean, ongoing?: LedgerSegment[] } = {}) {
   const days = opts.days ?? { '2026-11-29': TODAY }
+  const ongoing = opts.ongoing ?? []
   const runs = opts.runs ?? { '2026-11-29': RUNS }
   const calls: Call[] = []
   const impl = (async (url: string, init?: RequestInit) => {
     const u = String(url)
     calls.push({ url: u, method: init?.method ?? 'GET', ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) as Record<string, unknown> }) })
     const date = new URL(u).searchParams.get('date') ?? ''
-    if (u.includes('/activity/day')) return { ok: true, status: 200, json: async () => ({ date, segments: days[date] ?? [], days: Object.keys(days) }) } as unknown as Response
+    if (u.includes('/activity/day')) return { ok: true, status: 200, json: async () => ({ date, segments: days[date] ?? [], days: Object.keys(days), ongoing }) } as unknown as Response
     if (u.includes('/collab/runs')) return { ok: true, status: 200, json: async () => ({ runs: runs[date] ?? [] }) } as unknown as Response
     return { ok: true, status: 200, json: async () => ({ ok: true }) } as unknown as Response
   }) as unknown as typeof fetch
@@ -202,6 +203,27 @@ describe('「现在」一行', () => {
     expect(dots).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Claude 在等你,点开回答' }))
     expect(onOpenWaiting).toHaveBeenCalledWith('session:claude/s-9')
+  })
+
+  /**
+   * 第四回合 v7 真机首验(2026-11-30):`/state.sessions` 空、`agents` 里 kimi `running: 2`,「现在」一行全写空闲。
+   * 改成看 agents 的数 + 台账里还开着的段(/activity/day 回包的 `ongoing`,不分哪一天开的)。
+   */
+  it('★ 会话列表看不见、agents 里数在:写台账里还开着的那段;从没读到的那家写「读不到」', async () => {
+    const agents = [
+      { id: 'kimi', connected: true, online: true, running: 2, waiting: 0 },
+      { id: 'codex', connected: false, online: false, running: 0, waiting: 0 },
+      { id: 'claude', connected: false, online: false, running: 0, waiting: 0 },
+    ]
+    const ongoing = [
+      ledger({ source: 'kimi', session_id: 'k-7', project: '工作台修复', start: at(17, 20), end: at(18), ongoing: true, activity: '跑整包' }),
+      ledger({ source: 'kimi', session_id: 'k-8', project: '工作台修复', start: at(17, 48), end: at(18), ongoing: true, activity: '修时间带' }),
+    ]
+    paint({ state: workbenchState({ sessions: [], agents } as unknown as Partial<WorkbenchState>), ongoing })
+    await waitFor(() => {
+      const cells = [...document.querySelectorAll('.ben-wb__tl-now-cell')].map(one => one.textContent)
+      expect(cells).toEqual(['Kimi·修时间带 12分钟 · 共2条', 'Codex·读不到', 'Claude·读不到', 'ima·未接入'])
+    })
   })
 
   it('答完(会话不再等你):红点消', async () => {

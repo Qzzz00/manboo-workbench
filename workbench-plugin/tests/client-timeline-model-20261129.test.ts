@@ -10,7 +10,7 @@
  * - 各家固定色 = 工作台「一家一色」那一套(与卡面上那一家的小名牌同值),三家各不相同,红只留给「在等你」。
  */
 import { describe, expect, it } from 'vitest'
-import type { RunSegment, SessionView, TaskView } from '../src/protocol.ts'
+import type { AgentView, RunSegment, SessionView, TaskView } from '../src/protocol.ts'
 import { STYLE } from '../src/client/style.ts'
 import {
   TIMELINE_FAMILY, TIMELINE_NAMES, dayStartSec, mergeSegments, nowCells, runToSegment, timelineRange, timelineRows,
@@ -165,6 +165,64 @@ describe('「现在」一行', () => {
   it('在做的事太长就截短(这一行要一眼看完)', () => {
     const [kimi] = nowCells([session('kimi', 'k-1', { elapsed_sec: 60, activity: { line: '把第三期的封面三个版本都过一遍再挑', at: iso(18) } })], new Set())
     expect(kimi?.text).toBe('把第三期的封面三个版本都… 1分钟')
+  })
+})
+
+/**
+ * 第四回合 v7 真机首验(2026-11-30):Kimi / Codex / Claude 都在干活,「现在」一行全写「空闲」。
+ * 证据:`/state.agents` 里 kimi `running: 2`,`/state.sessions` 却一条都没有 —— 挂在事项上的会话只从执行对账那一路投影,
+ * 对账核不到来源时那条会话整条不进 `/state.sessions`,而 `agents` 的数是会话表现数的(两边对不上);
+ * Claude / Codex `connected: false`(工作台启动以来一条都没读到)。原来只看 `sessions`,于是静默装死。
+ * 接缝:`agents` 里某家在干活 / 在等而 `sessions` 里看不见 → 不许写「空闲」:有台账里还开着的那段就写它在做的事,
+ * 没有就如实写「读不到在做什么」;那一家从没读到过 → 写「读不到」。`agents` 整块缺席(老服务)照旧只看 sessions。
+ */
+describe('「现在」一行不许静默装死(会话列表看不见、数却在)', () => {
+  function agent(id: string, over: Partial<AgentView> = {}): AgentView {
+    return { id, connected: true, online: true, running: 0, waiting: 0, ...over } as AgentView
+  }
+  const AGENTS = [agent('kimi', { running: 2 }), agent('codex', { connected: false, online: false }), agent('claude', { connected: false, online: false })]
+
+  it('★ 接缝:agents 里 kimi 在跑 2 条、sessions 一条都没有 —— 不写空闲,写台账里还开着的那段在做的事 + 几分钟 + 共几条', () => {
+    const ongoing = [
+      seg({ source: 'kimi', session_id: 'k-1', project: '工作台修复', start: NOW - 40 * 60, end: NOW, ongoing: true, activity: '跑整包' }),
+      seg({ source: 'kimi', session_id: 'k-2', project: '工作台修复', start: NOW - 12 * 60, end: NOW, ongoing: true, activity: '修时间带' }),
+    ]
+    const cells = nowCells([], new Set(), { agents: AGENTS, ongoing, nowSec: NOW })
+    expect(cells.find(one => one.source === 'kimi')).toMatchObject({ text: '修时间带 12分钟 · 共2条', waiting: false })
+  })
+
+  it('★ 台账里也没有开着的那段:如实写「读不到在做什么」,不写空闲', () => {
+    const cells = nowCells([], new Set(), { agents: AGENTS, ongoing: [], nowSec: NOW })
+    expect(cells.find(one => one.source === 'kimi')?.text).toBe('在跑 2条(读不到在做什么)')
+    const single = nowCells([], new Set(), { agents: [agent('kimi', { running: 1 })], ongoing: [], nowSec: NOW })
+    expect(single.find(one => one.source === 'kimi')?.text).toBe('在跑(读不到在做什么)')
+  })
+
+  it('★ 工作台启动以来一条都没读到的那家(connected: false):写「读不到」,不写空闲', () => {
+    const cells = nowCells([], new Set(), { agents: AGENTS, ongoing: [], nowSec: NOW })
+    expect(cells.find(one => one.source === 'codex')?.text).toBe('读不到')
+    expect(cells.find(one => one.source === 'claude')?.text).toBe('读不到')
+    // 这台电脑上没认出来的那家(agents 里没有它)同样是读不到。
+    expect(nowCells([], new Set(), { agents: [agent('kimi')], ongoing: [], nowSec: NOW }).find(one => one.source === 'claude')?.text).toBe('读不到')
+  })
+
+  it('★ 看不见的那条在等你:红点照给(写明读不到详情),点开只能展开悬浮窗(没有那一张的键)', () => {
+    const cells = nowCells([], new Set(), { agents: [agent('kimi', { waiting: 1 })], ongoing: [], nowSec: NOW })
+    expect(cells.find(one => one.source === 'kimi')).toMatchObject({ text: '在等你(读不到详情)', waiting: true })
+    expect(cells.find(one => one.source === 'kimi')?.askKey).toBeUndefined()
+  })
+
+  it('接上了、真没活:还是空闲;看得见的会话照旧以它为准', () => {
+    const idle = nowCells([], new Set(), { agents: [agent('kimi'), agent('codex'), agent('claude')], ongoing: [], nowSec: NOW })
+    expect(idle.slice(0, 3).map(one => one.text)).toEqual(['空闲', '空闲', '空闲'])
+    const seen = nowCells([{ agent: 'kimi', session_id: 'k-1', project: 'x', status: 'running', elapsed_sec: 5 * 60, unread: false, updated_at: iso(18), activity: { line: '做图', at: iso(18) } } as SessionView],
+      new Set(), { agents: [agent('kimi', { running: 1 })], ongoing: [], nowSec: NOW })
+    expect(seen[0]?.text).toBe('做图 5分钟')
+  })
+
+  it('agents 整块缺席(老服务端)或是空的:照旧只看 sessions', () => {
+    expect(nowCells([], new Set(), { agents: [], ongoing: [], nowSec: NOW }).slice(0, 3).map(one => one.text)).toEqual(['空闲', '空闲', '空闲'])
+    expect(nowCells([], new Set()).slice(0, 3).map(one => one.text)).toEqual(['空闲', '空闲', '空闲'])
   })
 })
 

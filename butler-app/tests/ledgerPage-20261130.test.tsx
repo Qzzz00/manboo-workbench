@@ -92,16 +92,16 @@ const group = (name: string): HTMLElement => screen.getByRole('group', { name })
 describe('手机 · 记账', () => {
   it('① 电脑没开小账本(/state 没有 desk)→ 如实说,不给表单', () => {
     mount({ ...emptyState(), now: '2026-11-30T04:00:00.000Z', stale: false });
-    expect(screen.getByText(LEDGER_COPY.off)).toBeInTheDocument();
+    expect(screen.getByText(LEDGER_COPY.off)).toBeTruthy();
     expect(screen.queryByRole('button', { name: LEDGER_COPY.add })).toBeNull();
   });
 
   it('② 余额大数字 + 本月充值 / 本月支出:原样显示电脑算好的 summary,手机不自己再算', () => {
     // 故意给一份与流水对不上的 summary:手机照 summary 写,证明它没自己加一遍。
     mount(withDesk([rec('c-1', 'topup', 'Kimi', 10, '2026-11-30')], { balance: 1065, month: '2026-11', month_topup: 900, month_spend: 35.5 }));
-    expect(within(group(LEDGER_COPY.balance)).getByText('¥1,065')).toBeInTheDocument();
-    expect(within(group(LEDGER_COPY.monthTopup)).getByText('¥900')).toBeInTheDocument();
-    expect(within(group(LEDGER_COPY.monthSpend)).getByText('¥35.5')).toBeInTheDocument();
+    expect(within(group(LEDGER_COPY.balance)).getByText('¥1,065')).toBeTruthy();
+    expect(within(group(LEDGER_COPY.monthTopup)).getByText('¥900')).toBeTruthy();
+    expect(within(group(LEDGER_COPY.monthSpend)).getByText('¥35.5')).toBeTruthy();
   });
 
   it('③ 最近 20 条流水;类型徽标分得开(充 / 支)', () => {
@@ -109,27 +109,27 @@ describe('手机 · 记账', () => {
     mount(withDesk(many));
     const items = within(screen.getByRole('list', { name: LEDGER_COPY.records })).getAllByRole('listitem');
     expect(items).toHaveLength(20);
-    expect(items[0]).toHaveAttribute('data-kind', 'spend');
-    expect(within(items[0] as HTMLElement).getByText(LEDGER_COPY.badge.spend)).toBeInTheDocument();
-    expect(items[0]).toHaveTextContent('-¥1');
-    expect(items[1]).toHaveAttribute('data-kind', 'topup');
-    expect(within(items[1] as HTMLElement).getByText(LEDGER_COPY.badge.topup)).toBeInTheDocument();
-    expect(items[1]).toHaveTextContent('+¥2');
+    expect(items[0]?.getAttribute('data-kind')).toBe('spend');
+    expect(within(items[0] as HTMLElement).getByText(LEDGER_COPY.badge.spend)).toBeTruthy();
+    expect(items[0]?.textContent).toContain('-¥1');
+    expect(items[1]?.getAttribute('data-kind')).toBe('topup');
+    expect(within(items[1] as HTMLElement).getByText(LEDGER_COPY.badge.topup)).toBeTruthy();
+    expect(items[1]?.textContent).toContain('+¥2');
   });
 
   it('④ 记一笔:类型默认支出、工具四项(默认最近那一笔的工具)→ POST /desk/cost/add,记完刷新一次、金额清空', async () => {
     const { posts, refresh } = mount(withDesk(THREE));
-    expect(screen.getByRole('button', { name: LEDGER_COPY.kinds.spend, pressed: true })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: LEDGER_COPY.kinds.topup, pressed: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: LEDGER_COPY.kinds.spend, pressed: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: LEDGER_COPY.kinds.topup, pressed: false })).toBeTruthy();
     const tools = within(group(LEDGER_COPY.tool)).getAllByRole('button').map((one) => one.textContent);
     expect(tools).toEqual(['Codex', 'Claude', 'Kimi', '其他']);
-    expect(screen.getByRole('button', { name: 'Kimi', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Kimi', pressed: true })).toBeTruthy();
     fireEvent.change(amountBox(), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: LEDGER_COPY.add }));
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(posts).toEqual([{ path: '/desk/cost/add', body: { kind: 'spend', tool: 'Kimi', amount: 30, at: dateBox().value } }]);
     expect(dateBox().value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(screen.getByRole('status')).toHaveTextContent(LEDGER_COPY.added);
+    expect(screen.getByRole('status')?.textContent).toContain(LEDGER_COPY.added);
     expect(amountBox().value).toBe('');
   });
 
@@ -147,7 +147,7 @@ describe('手机 · 记账', () => {
     const { posts } = mount(withDesk(THREE));
     fireEvent.change(amountBox(), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: LEDGER_COPY.add }));
-    expect(screen.getByRole('alert')).toHaveTextContent(LEDGER_COPY.badAmount);
+    expect(screen.getByRole('alert')?.textContent).toContain(LEDGER_COPY.badAmount);
     expect(posts).toHaveLength(0);
   });
 
@@ -155,7 +155,7 @@ describe('手机 · 记账', () => {
     const { refresh } = mount(withDesk(THREE), 'network');
     fireEvent.change(amountBox(), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: LEDGER_COPY.add }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(LEDGER_COPY.offline));
+    await waitFor(() => expect(screen.getByRole('alert')?.textContent).toContain(LEDGER_COPY.offline));
     expect(amountBox().value).toBe('30');
     expect(refresh).not.toHaveBeenCalled();
   });
@@ -164,8 +164,8 @@ describe('手机 · 记账', () => {
     mount(withDesk(THREE), { status: 400, error: 'tool 只认 Codex / Claude / Kimi' });
     fireEvent.change(amountBox(), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: LEDGER_COPY.add }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('tool 只认 Codex / Claude / Kimi'));
-    expect(screen.getByRole('alert')).toHaveTextContent(LEDGER_COPY.notAdded);
+    await waitFor(() => expect(screen.getByRole('alert')?.textContent).toContain('tool 只认 Codex / Claude / Kimi'));
+    expect(screen.getByRole('alert')?.textContent).toContain(LEDGER_COPY.notAdded);
     expect(amountBox().value).toBe('30');
   });
 
@@ -180,7 +180,7 @@ describe('手机 · 记账', () => {
 
   it('⑦ 电脑上的工作台还是旧版(desk 有、summary 没有)→ 不让记,说清先升级', () => {
     mount(withDesk(THREE, undefined));
-    expect(screen.getByText(LEDGER_COPY.old)).toBeInTheDocument();
+    expect(screen.getByText(LEDGER_COPY.old)).toBeTruthy();
     expect(screen.queryByRole('button', { name: LEDGER_COPY.add })).toBeNull();
   });
 });

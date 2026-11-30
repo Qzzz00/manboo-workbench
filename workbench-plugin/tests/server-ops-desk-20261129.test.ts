@@ -41,7 +41,11 @@ function service(file = join(tmp(), 'ops-desk.json')) {
 
 describe('小账本(服务层)', () => {
   it('第一次读:目标空着、一条记录都没有、没有手排顺序', async () => {
-    expect(await service().desk.view()).toEqual({ goals: { week: '', month: '' }, cost: [], today_order: [] })
+    // 第六回合(2026-11-30)起 view() 顺手带余额汇总(电脑本机月份;这个实例的「现在」是 11-29)。
+    expect(await service().desk.view()).toEqual({
+      goals: { week: '', month: '' }, cost: [], today_order: [],
+      summary: { balance: 0, month: '2026-11', month_topup: 0, month_spend: 0 },
+    })
   })
 
   it('周 / 月目标各存各的:只给一样就只改那一样', async () => {
@@ -76,7 +80,11 @@ describe('小账本(服务层)', () => {
     expect((await again.view()).goals.week).toBe('周目标')
     expect((await again.view()).cost).toHaveLength(1)
     writeFileSync(file, '{ 坏了', 'utf8')
-    expect(await createDeskService({ file }).view()).toEqual({ goals: { week: '', month: '' }, cost: [], today_order: [] })
+    const broken = await createDeskService({ file, now: () => new Date('2026-11-29T06:00:00Z') }).view()
+    expect(broken).toEqual({
+      goals: { week: '', month: '' }, cost: [], today_order: [],
+      summary: { balance: 0, month: '2026-11', month_topup: 0, month_spend: 0 },
+    })
   })
 })
 

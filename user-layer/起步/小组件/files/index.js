@@ -1,4 +1,11 @@
 /*
+ * ## 2026-11-30:撤掉「整理与图谱」页签
+ *
+ * 那一页嵌的是本体 FilesModule(graphify 图谱:把项目文件夹画成可点的关系网,
+ * 要先装 graphify)。维护者的自媒体流程用不上它,页签撤掉,只留「素材入口 / 收藏网址」。
+ * LegacyFilesModule 的 import 留在原地没动 —— 哪天想装回来,加回页签那一颗就行。
+ */
+/*
  * ## 2026-11-29(自媒体布局第三回合):素材入口在这一格里打开,不再弹 Finder
  *
  * 维护者原话整理:点素材入口会打开 Finder,它占窗口槽、跟槽里的应用打架。改成文件夹内容直接在这一格里展开:
@@ -68,6 +75,84 @@ const { FilesModule: LegacyFilesModule } = host.builtin
             const {box,header,headerWith,headingId,baseUrl,fetchImpl,assetDirs,assetFiles,inbox,veil}=props;
             const h=(type,p,...children)=>jsx(type,{...p,...(children.length?{children:children.length===1?children[0]:children}:{})});
             const [mode,setMode]=useState("library");
+            /* 2026-11-29 收藏网址(iPhone 分享流):经 GET /module/data?name=收藏网址 读导入器落的清单,
+               一行一条、点行复制链接(给 Kimi 出逐字稿 / 分析用)。读不到就说读不到,不编。 */
+            const [links,setLinks]=useState(null);
+            useEffect(()=>{if(mode!=="links")return undefined;let live=true;setLinks((prev)=>prev??{loading:true,items:[]});
+                (async()=>{const r=await fetchImpl(`${baseUrl}/module/data?name=${encodeURIComponent("收藏网址")}`);const j=await r.json();return j})()
+                    .then(j=>{if(!live)return;try{const v=JSON.parse(j.text??"{}");setLinks({items:Array.isArray(v.items)?v.items:[],at:v.updated_at})}catch{setLinks({items:[],error:"清单数据读不出来"})}},
+                        e=>{if(live)setLinks({items:[],error:e instanceof Error?e.message:"请重试"})});
+                return()=>{live=false}},[mode]);
+            async function copyLink(it){try{await navigator.clipboard.writeText(it.url);setFeedback(`已复制链接，发给 Kimi 就能分析「${(it.title??it.url).slice(0,18)}」`)}catch{try{const ta=document.createElement("textarea");ta.value=it.url;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove();setFeedback("已复制链接")}catch(e){setFeedback(`没复制上：${e instanceof Error?e.message:"请重试"}`)}}}
+            const linkDate=iso=>{const d=new Date(iso);return Number.isFinite(d.getTime())?`${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`:""};
+            /* 2026-11-30 分区 + 管理态:
+               - 快捷指令在链接末尾放「分区:某某」,导入器记进条目,这里按分区分组;
+                 组头在多于一组时才画(都没分区就不多一个「未分类」的累赘)。
+               - 点「管理」进管理态:拖排序(拖到某行=插到它前面并落进它的分区;拖到组头=进那个分区的末尾)、
+                 下拉改分区(可新建)、「删」下架。
+               - 写回走收件口 POST /links/manage(只认本机回环,同工作台 /collector/* 那道门):
+                 把想要的完整顺序+分区整单发过去;没发过去的条目服务端标 removed,
+                 留在 items.json 当「见过的哈希」,导入器凭它不重收。失败就还原成本地上一份。 */
+            const [manage,setManage]=useState(false);
+            const [newZoneFor,setNewZoneFor]=useState("");
+            const zoneList=()=>[...new Set((links?.items??[]).map(x=>x.zone).filter(z=>typeof z==="string"&&z!==""))];
+            async function syncLinks(next){
+                const prev=links.items;
+                setLinks({...links,items:next});
+                try{
+                    const r=await fetch("http://127.0.0.1:8797/links/manage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({order:next.map(it=>({hash:it.hash,zone:it.zone??""}))})});
+                    if(!r.ok)throw new Error(`写回失败(${r.status})`);
+                    setFeedback("已存");
+                }catch(e){setLinks({...links,items:prev});setFeedback(`没存上：${e instanceof Error?e.message:"请重试"}，清单已还原`)}
+            }
+            function moveLink(hash,beforeHash,zone){
+                const items=(links?.items??[]).slice();
+                const from=items.findIndex(x=>x.hash===hash);
+                if(from<0)return;
+                const [it]=items.splice(from,1);
+                let next=it;
+                if(zone!==undefined){next={...it};if(zone==="")delete next.zone;else next.zone=zone}
+                let at=beforeHash===null?items.length:items.findIndex(x=>x.hash===beforeHash);
+                if(at<0)at=items.length;
+                items.splice(at,0,next);
+                syncLinks(items);
+            }
+            function dropToZone(zone,hash){
+                const items=links?.items??[];
+                const zv=zone==="未分类"?"":zone;
+                let after=null;
+                for(let i=items.length-1;i>=0;i-=1){if((items[i].zone??"")===zv){after=i+1<items.length?items[i+1].hash:null;break}}
+                moveLink(hash,after,zv);
+            }
+            function setZone(it,zone){syncLinks((links?.items??[]).map(x=>{if(x.hash!==it.hash)return x;if(zone===""){const y={...x};delete y.zone;return y}return{...x,zone}}))}
+            function removeLink(it){syncLinks((links?.items??[]).filter(x=>x.hash!==it.hash));setFeedback(`已删「${(it.title??it.url).slice(0,18)}」`)}
+            const linkRow=(it)=>h("div",{className:"cf-file",key:it.hash,...(manage?{draggable:true,onDragStart:e=>{e.dataTransfer.setData("text/plain",it.hash);e.dataTransfer.effectAllowed="move"},onDragOver:e=>{e.preventDefault();e.dataTransfer.dropEffect="move"},onDrop:e=>{e.preventDefault();const hash=e.dataTransfer.getData("text/plain");if(hash!==""&&hash!==it.hash)moveLink(hash,it.hash,it.zone??"")}}:{})},
+                        manage?h("span",{className:"cf-grip","aria-hidden":true},"⠿"):null,
+                        h("button",{type:"button",className:"cf-file-main",title:it.url,"aria-label":`复制链接 ${it.title??it.url}`,onClick:()=>copyLink(it)},
+                            h("span",{className:"cf-icon"},ico("arrow-up-right")),
+                            h("span",{className:"cf-file-copy"},
+                                h("span",{className:"cf-file-name"},it.title??it.url),
+                                h("span",{className:"cf-file-path"},[it.source,linkDate(it.added_at)].filter(Boolean).join(" · "),it.tags?.length?` · ${it.tags.slice(0,3).join(" / ")}`:""))),
+                        manage?(newZoneFor===it.hash
+                            ?h("input",{key:"zi",className:"cf-zone-input",autoFocus:true,placeholder:"新分区名，回车定",onKeyDown:e=>{if(e.key==="Enter"&&e.target.value.trim()!==""){setZone(it,e.target.value.trim());setNewZoneFor("")}else if(e.key==="Escape")setNewZoneFor("")}})
+                            :h("select",{key:"zs",className:"cf-zone-sel",value:it.zone??"",onChange:e=>{const v=e.target.value;if(v==="__new")setNewZoneFor(it.hash);else setZone(it,v)},"aria-label":`改 ${it.title??it.url} 的分区`},
+                                h("option",{value:""},"未分类"),
+                                ...zoneList().map(z=>h("option",{key:z,value:z},z)),
+                                h("option",{value:"__new"},"＋新分区…")))
+                        :h("button",{type:"button",className:"cf-copy","aria-label":`复制 ${it.title??it.url}`,onClick:()=>copyLink(it)},"复制"),
+                        manage?h("button",{key:"del",type:"button",className:"cf-copy",onClick:()=>removeLink(it)},"删"):null);
+            const linksView=()=>{
+                const groups=new Map();
+                if(links&&!links.loading&&!links.error)for(const it of links.items){const z=typeof it.zone==="string"&&it.zone!==""?it.zone:"未分类";if(!groups.has(z))groups.set(z,[]);groups.get(z).push(it)}
+                const rows=[];
+                for(const [zone,arr] of groups){if(groups.size>1)rows.push(h("div",{className:"cf-zone",key:`z-${zone}`,...(manage?{onDragOver:e=>e.preventDefault(),onDrop:e=>{e.preventDefault();const hash=e.dataTransfer.getData("text/plain");if(hash!=="")dropToZone(zone,hash)}}:{})},zone));for(const it of arr)rows.push(linkRow(it))}
+                return h("div",{className:"cf-browse"},
+                links&&links.items&&links.items.length>0&&h("div",{className:"cf-links-bar"},h("button",{type:"button",onClick:()=>{setManage(!manage);setNewZoneFor("")}},manage?"完成":"管理")),
+                feedback&&h("div",{className:"cf-status",role:"status","aria-live":"polite"},feedback),
+                !links||links.loading?h("p",{className:"cf-note"},"正在读收藏清单…")
+                    :links.error?h("p",{className:"cf-error",role:"alert"},`打不开收藏清单：${links.error}`)
+                    :links.items.length===0?empty("还没有收藏网址","在 iPhone 上敲两下背面，选个分区，链接就过来了。","","","list-checks")
+                    :h("div",{className:"cf-list",role:"list","aria-label":"收藏网址清单"},...rows))};
             const [query,setQuery]=useState("");
             const [selected,setSelected]=useState("");
             const [feedback,setFeedback]=useState("");
@@ -93,7 +178,7 @@ const { FilesModule: LegacyFilesModule } = host.builtin
             const entries=[...Object.entries(assetDirs??{}).map(([name,path])=>({name,path,kind:"dir"})),...Object.entries(assetFiles??{}).map(([name,path])=>({name,path,kind:"file"}))];
             const all=inbox?.items??[];
             const files=all.filter(f=>!query.trim()||f.name.toLowerCase().includes(query.trim().toLowerCase()));
-            const css=`.creator-files{min-height:0;flex:1;display:flex;flex-direction:column;overflow:hidden;color:var(--wb-ink);font-size:12px;line-height:1.6}.creator-files *{box-sizing:border-box}.creator-files button{font:inherit;color:inherit;cursor:pointer}.cf-tabs{flex:none;display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.cf-tabs button{display:inline-flex;align-items:center;gap:6px;min-height:29px;padding:5px 9px;border:0;border-radius:6px;background:var(--wb-soft);font-size:11px}.cf-tabs button[aria-pressed=true]{font-weight:600}.cf-tabs button:hover{background:var(--wb-field)}.cf-library{min-height:0;flex:1;display:flex;flex-direction:column}.cf-grid{flex:none;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.cf-folder{display:inline-flex;align-items:center;gap:6px;min-height:29px;padding:5px 9px;border:0;border-radius:6px;background:var(--wb-soft);font-size:11px}.cf-folder:hover{background:var(--wb-field)}.creator-files [data-selected=true]{font-weight:600}.creator-files button:disabled{cursor:wait;opacity:.6}.cf-icon{flex:none;display:flex;color:var(--wb-sub)}.cf-search{flex:none;display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 9px;border-radius:6px;background:var(--wb-soft);color:var(--wb-sub)}.cf-search input{flex:1;min-width:0;padding:0;border:0;outline:none;background:transparent;color:var(--wb-ink);font:400 11px/1.5 var(--wb-font)}.cf-search input::placeholder{color:var(--wb-faint)}.cf-list{min-height:0;flex:1;overflow:auto;scrollbar-width:thin}.cf-file{display:flex;align-items:center;gap:10px;width:100%;min-width:0;padding:10px 0;border:0;border-bottom:var(--wb-hair) solid var(--wb-line);border-radius:0;background:transparent;text-align:left}.cf-file:last-child{border-bottom:0}.cf-file:hover .cf-file-name{text-decoration:underline}.cf-file-copy{min-width:0;flex:1}.cf-file-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500}.cf-file-path{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;color:var(--wb-faint);font-size:10px}.cf-arrow{flex:none;display:flex;color:var(--wb-faint)}.cf-status{flex:none;margin:0 0 10px;padding:7px 10px;border-left:2px solid var(--wb-line);background:var(--wb-soft);font-size:11px;overflow-wrap:anywhere}.cf-status small{display:block;margin-top:3px;color:var(--wb-faint);font-size:10px}.cf-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:95px;padding:18px 14px;text-align:center}.cf-empty>svg{width:22px;height:22px;margin-bottom:3px;color:var(--wb-faint)}.cf-empty strong{font-size:13px;font-weight:600}.cf-empty p{max-width:280px;margin:0;color:var(--wb-sub);font-size:11px;line-height:1.7}.cf-empty button{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 9px;border:var(--wb-hair) solid var(--wb-line);border-radius:6px;background:transparent;font-size:11px}.cf-error{flex:none;margin:12px 0 0;padding:7px 10px;border-left:2px solid var(--dsw-alias-state-error-primary);background:var(--wb-soft);color:var(--dsw-alias-state-error-primary);font-size:11px}.cf-advanced{min-height:0;flex:1;display:flex;flex-direction:column;height:100%}
+            const css=`.creator-files{min-height:0;flex:1;display:flex;flex-direction:column;overflow:hidden;color:var(--wb-ink);font-size:12px;line-height:1.6}.creator-files *{box-sizing:border-box}.creator-files button{font:inherit;color:inherit;cursor:pointer}.cf-tabs{flex:none;display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.cf-tabs button{display:inline-flex;align-items:center;gap:6px;min-height:29px;padding:5px 9px;border:0;border-radius:6px;background:var(--wb-soft);font-size:11px}.cf-tabs button[aria-pressed=true]{font-weight:600}.cf-tabs button:hover{background:var(--wb-field)}.cf-library{min-height:0;flex:1;display:flex;flex-direction:column}.cf-grid{flex:none;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.cf-folder{display:inline-flex;align-items:center;gap:6px;min-height:29px;padding:5px 9px;border:0;border-radius:6px;background:var(--wb-soft);font-size:11px}.cf-folder:hover{background:var(--wb-field)}.creator-files [data-selected=true]{font-weight:600}.creator-files button:disabled{cursor:wait;opacity:.6}.cf-icon{flex:none;display:flex;color:var(--wb-sub)}.cf-search{flex:none;display:flex;align-items:center;gap:7px;margin-bottom:6px;padding:6px 9px;border-radius:6px;background:var(--wb-soft);color:var(--wb-sub)}.cf-search input{flex:1;min-width:0;padding:0;border:0;outline:none;background:transparent;color:var(--wb-ink);font:400 11px/1.5 var(--wb-font)}.cf-search input::placeholder{color:var(--wb-faint)}.cf-list{min-height:0;flex:1;overflow:auto;scrollbar-width:thin}.cf-file{display:flex;align-items:center;gap:10px;width:100%;min-width:0;padding:10px 0;border:0;border-bottom:var(--wb-hair) solid var(--wb-line);border-radius:0;background:transparent;text-align:left}.cf-file:last-child{border-bottom:0}.cf-file:hover .cf-file-name{text-decoration:underline}.cf-file-copy{min-width:0;flex:1}.cf-file-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:500}.cf-file-path{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px;color:var(--wb-faint);font-size:10px}.cf-arrow{flex:none;display:flex;color:var(--wb-faint)}.cf-status{flex:none;margin:0 0 10px;padding:7px 10px;border-left:2px solid var(--wb-line);background:var(--wb-soft);font-size:11px;overflow-wrap:anywhere}.cf-status small{display:block;margin-top:3px;color:var(--wb-faint);font-size:10px}.cf-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:95px;padding:18px 14px;text-align:center}.cf-empty>svg{width:22px;height:22px;margin-bottom:3px;color:var(--wb-faint)}.cf-empty strong{font-size:13px;font-weight:600}.cf-empty p{max-width:280px;margin:0;color:var(--wb-sub);font-size:11px;line-height:1.7}.cf-empty button{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:4px 9px;border:var(--wb-hair) solid var(--wb-line);border-radius:6px;background:transparent;font-size:11px}.cf-error{flex:none;margin:12px 0 0;padding:7px 10px;border-left:2px solid var(--dsw-alias-state-error-primary);background:var(--wb-soft);color:var(--dsw-alias-state-error-primary);font-size:11px}.cf-zone{flex:none;margin:12px 0 0;padding:0 2px;color:var(--wb-faint);font-size:10px;font-weight:600;letter-spacing:.08em}.cf-links-bar{flex:none;display:flex;justify-content:flex-end;margin-bottom:6px}.cf-links-bar button{padding:3px 9px;border:var(--wb-hair) solid var(--wb-line);border-radius:6px;background:transparent;font-size:10.5px;color:var(--wb-sub)}.cf-links-bar button:hover{background:var(--wb-field)}.cf-grip{flex:none;color:var(--wb-faint);cursor:grab;font-size:12px}.cf-zone-sel{flex:none;max-width:88px;padding:2px 4px;border:var(--wb-hair) solid var(--wb-line);border-radius:5px;background:var(--wb-soft);color:var(--wb-sub);font-size:10px}.cf-zone-input{flex:none;width:88px;padding:2px 6px;border:var(--wb-hair) solid var(--wb-line);border-radius:5px;background:var(--wb-field);color:var(--wb-ink);font-size:10px}
 /* 2026-10-23(分层二刀二):本体 monoStyle 里只服务这一格的那组规则搬进来(本体不留双份)。
    原在 STYLE 约 2/3 处;选择器都带 .ben-wb 前缀、特异度高于上面本组件自己的单子类规则,
    落点从「STYLE 里」换到「这份 <style> 里」胜家逐条不变。 */
@@ -138,14 +223,13 @@ const { FilesModule: LegacyFilesModule } = host.builtin
             const empty=(title,hint,action,onAction,icon)=>h("div",{className:"cf-empty"},ico(icon),h("strong",{},title),h("p",{},hint),action&&h("button",{type:"button",onClick:onAction},action,Icon&&h(Icon,{name:"arrow-right"})));
             const head=headerWith&&Dialog?headerWith(h("button",{type:"button",onClick:()=>setListOpen(true)},`${all.length} 项`,Icon?h(Icon,{name:"chevron-right"}):" ›")):header;
             return h(ModuleBox,{...box},h("section",{className:"ben-wb__card ben-wb__card--fill","aria-labelledby":headingId},head,h("style",{},css),h("div",{className:"creator-files"},
-                h("div",{className:"cf-tabs"},h("button",{type:"button","aria-pressed":mode==="library",onClick:()=>setMode("library")},ico("folder"),"素材入口"),h("button",{type:"button","aria-pressed":mode==="advanced",onClick:()=>setMode("advanced")},ico("layers"),"整理与图谱")),
-                mode==="library"?(openDir?browseView():h("div",{className:"cf-library"},
+                h("div",{className:"cf-tabs"},h("button",{type:"button","aria-pressed":mode==="library",onClick:()=>setMode("library")},ico("folder"),"素材入口"),h("button",{type:"button","aria-pressed":mode==="links",onClick:()=>setMode("links")},ico("list-checks"),"收藏网址")),
+                mode==="links"?linksView():(openDir?browseView():h("div",{className:"cf-library"},
                     entries.length>0&&h("div",{className:"cf-grid","aria-label":"素材分类"},...entries.map(f=>h("button",{type:"button",className:"cf-folder",title:f.path,"aria-label":`打开${f.name}`,disabled:busy,"data-selected":selected===f.path,onClick:()=>activate(f)},h("span",{className:"cf-icon"},fileIcon(f.kind)),h("span",{},f.name)))),
                     feedback&&h("div",{className:"cf-status",role:"status","aria-live":"polite"},feedback,h("small",{},selected)),
                     h("label",{className:"cf-search"},ico("scan-search"),h("input",{type:"search",placeholder:`搜索 ${all.length} 项待整理文件`,"aria-label":"搜索待整理文件",value:query,onChange:e=>setQuery(e.target.value)})),
                     files.length?h("div",{className:"cf-list"},...files.map(row)):query.trim()?empty("没有找到匹配项","换一个词，或清除搜索。","清除搜索",()=>setQuery(""),"scan-search"):empty("还没有待整理文件","收件箱里来了新文件，会列在这里。","","","folder"),
-                    inbox?.error&&h("p",{className:"cf-error",role:"status"},inbox.error))):
-                    h("div",{className:"cf-advanced"},h(LegacyFilesModule,{...props,box:{...box},header:null,headingId:undefined}))
+                    inbox?.error&&h("p",{className:"cf-error",role:"status"},inbox.error)))
             ),listOpen&&h(Dialog,{title:"待整理文件",onClose:()=>setListOpen(false),...(veil?{veil}:{})},
                 all.length?h("div",{className:"cf-list"},...all.map(row)):empty("还没有文件","收件箱里来了新文件，会列在这里。","","","folder"))));
         }

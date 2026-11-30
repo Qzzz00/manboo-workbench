@@ -6,7 +6,7 @@
   "entry": "index.js",
   "export": "FilesModule",
   "author": "运营同学",
-  "version": "2026-11-29",
+  "version": "2026-11-30-3",
   "templates": [
     "ops"
   ]

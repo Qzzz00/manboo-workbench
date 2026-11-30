@@ -15,32 +15,180 @@
     "todo": "选题池"
   },
   "portrait": [
-    { "id": "pipeline", "order": 0, "basis_pct": 32, "row": 0 },
-    { "id": "projects", "order": 1, "basis_pct": 20, "row": 1 },
-    { "id": "today", "order": 2, "basis_pct": 18, "row": 2 },
-    { "id": "review", "order": 3, "basis_pct": 14, "row": 3 },
-    { "id": "files", "order": 4, "basis_pct": 16, "row": 4, "width_pct": 58 },
-    { "id": "aicost", "order": 5, "basis_pct": 16, "row": 4, "width_pct": 42 },
-    { "id": "slot", "order": 6, "basis_pct": 30, "row": 5, "hidden": true },
-    { "id": "usage", "order": 7, "basis_pct": 22, "row": 5, "width_pct": 25, "hidden": true },
-    { "id": "quota", "order": 8, "basis_pct": 12, "row": 5, "width_pct": 25, "hidden": true },
-    { "id": "fitness", "order": 9, "basis_pct": 16, "row": 4, "width_pct": 42 }
+    {
+      "id": "pipeline",
+      "order": 0,
+      "basis_pct": 32,
+      "row": 0
+    },
+    {
+      "id": "projects",
+      "order": 1,
+      "basis_pct": 20,
+      "row": 1
+    },
+    {
+      "id": "today",
+      "order": 2,
+      "basis_pct": 18,
+      "row": 2
+    },
+    {
+      "id": "review",
+      "order": 3,
+      "basis_pct": 14,
+      "row": 3
+    },
+    {
+      "id": "files",
+      "order": 4,
+      "basis_pct": 16,
+      "row": 4,
+      "width_pct": 58
+    },
+    {
+      "id": "aicost",
+      "order": 5,
+      "basis_pct": 16,
+      "row": 4,
+      "width_pct": 42
+    },
+    {
+      "id": "slot",
+      "order": 6,
+      "basis_pct": 30,
+      "row": 5,
+      "hidden": true
+    },
+    {
+      "id": "usage",
+      "order": 7,
+      "basis_pct": 22,
+      "row": 5,
+      "width_pct": 25,
+      "hidden": true
+    },
+    {
+      "id": "quota",
+      "order": 8,
+      "basis_pct": 12,
+      "row": 5,
+      "width_pct": 25,
+      "hidden": true
+    },
+    {
+      "id": "fitness",
+      "order": 9,
+      "basis_pct": 16,
+      "row": 4,
+      "width_pct": 42
+    }
   ],
   "landscape": [
-    { "id": "slot", "order": 0, "basis_pct": 70, "row": 0, "col": 0, "width_pct": 64 },
-    { "id": "pipeline", "order": 1, "basis_pct": 70, "row": 0, "col": 0, "width_pct": 64, "region": "stage" },
-    { "id": "projects", "order": 2, "basis_pct": 70, "row": 0, "col": 1, "width_pct": 36, "side_pct": 40 },
-    { "id": "today", "order": 3, "basis_pct": 26, "row": 0, "col": 1, "width_pct": 36, "region": "side", "side_pct": 34 },
-    { "id": "review", "order": 4, "basis_pct": 26, "row": 0, "col": 1, "width_pct": 36, "region": "side", "side_pct": 26 },
-    { "id": "files", "order": 5, "basis_pct": 26, "row": 1, "width_pct": 58, "region": "deck" },
-    { "id": "aicost", "order": 6, "basis_pct": 26, "row": 1, "width_pct": 42, "region": "deck" },
-    { "id": "usage", "order": 7, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true },
-    { "id": "quota", "order": 8, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true },
-    { "id": "fitness", "order": 9, "basis_pct": 26, "row": 1, "width_pct": 42, "region": "deck" }
+    {
+      "id": "slot",
+      "order": 0,
+      "basis_pct": 70,
+      "row": 0,
+      "col": 0,
+      "width_pct": 64
+    },
+    {
+      "id": "pipeline",
+      "order": 1,
+      "basis_pct": 70,
+      "row": 0,
+      "col": 0,
+      "width_pct": 64,
+      "region": "stage"
+    },
+    {
+      "id": "projects",
+      "order": 2,
+      "basis_pct": 70,
+      "row": 0,
+      "col": 1,
+      "width_pct": 36,
+      "side_pct": 40
+    },
+    {
+      "id": "today",
+      "order": 3,
+      "basis_pct": 26,
+      "row": 0,
+      "col": 1,
+      "width_pct": 36,
+      "region": "side",
+      "side_pct": 34
+    },
+    {
+      "id": "review",
+      "order": 4,
+      "basis_pct": 26,
+      "row": 0,
+      "col": 1,
+      "width_pct": 36,
+      "region": "side",
+      "side_pct": 26
+    },
+    {
+      "id": "files",
+      "order": 5,
+      "basis_pct": 26,
+      "row": 1,
+      "width_pct": 58,
+      "region": "deck"
+    },
+    {
+      "id": "aicost",
+      "order": 6,
+      "basis_pct": 26,
+      "row": 1,
+      "width_pct": 42,
+      "region": "deck"
+    },
+    {
+      "id": "usage",
+      "order": 7,
+      "basis_pct": 26,
+      "row": 1,
+      "width_pct": 25,
+      "region": "deck",
+      "hidden": true
+    },
+    {
+      "id": "quota",
+      "order": 8,
+      "basis_pct": 26,
+      "row": 1,
+      "width_pct": 25,
+      "region": "deck",
+      "hidden": true
+    },
+    {
+      "id": "fitness",
+      "order": 9,
+      "basis_pct": 26,
+      "row": 1,
+      "width_pct": 42,
+      "region": "deck"
+    }
   ],
   "apps": [
-    { "kind": "native", "key": "codex", "label": "ChatGPT", "app_name": "ChatGPT", "bundle_id": "com.openai.codex" },
-    { "kind": "native", "key": "t-doubao", "label": "豆包办公", "app_name": "Doubao", "bundle_id": "com.bot.pc.doubao" },
+    {
+      "kind": "native",
+      "key": "codex",
+      "label": "ChatGPT",
+      "app_name": "ChatGPT",
+      "bundle_id": "com.openai.codex"
+    },
+    {
+      "kind": "native",
+      "key": "t-doubao",
+      "label": "豆包办公",
+      "app_name": "Doubao",
+      "bundle_id": "com.bot.pc.doubao"
+    },
     {
       "kind": "native",
       "key": "t-jianying",
@@ -48,27 +196,73 @@
       "app_name": "剪映",
       "bundle_note": "未查到 bundle id(这台机器上没装剪映)。装上之后把它拖进窗位槽,工作台会自己认领。"
     },
-    { "kind": "web", "key": "t-kling", "label": "可灵", "url": "https://app.klingai.com/cn/" },
-    { "kind": "web", "key": "t-xhs", "label": "小红书", "url": "https://creator.xiaohongshu.com/" },
-    { "kind": "web", "key": "t-canva", "label": "可画", "url": "https://www.canva.cn/" }
+    {
+      "kind": "web",
+      "key": "t-kling",
+      "label": "可灵",
+      "url": "https://app.klingai.com/cn/"
+    },
+    {
+      "kind": "web",
+      "key": "t-xhs",
+      "label": "小红书",
+      "url": "https://creator.xiaohongshu.com/"
+    },
+    {
+      "kind": "web",
+      "key": "t-canva",
+      "label": "可画",
+      "url": "https://www.canva.cn/"
+    }
   ],
   "folders": [
-    { "rel": "账号", "purpose": "一个账号一个文件夹。项目区(「账号」)读的就是这里。" },
-    { "rel": "选题", "purpose": "一条选题一个文件夹。选题池那一格里的「素材」打开的就是这里。" },
-    { "rel": "素材/选题池", "purpose": "素材管理那一格里的「选题池」" },
-    { "rel": "素材/脚本", "purpose": "素材管理那一格里的「脚本」" },
-    { "rel": "素材/图片素材", "purpose": "素材管理那一格里的「图片素材」" },
-    { "rel": "素材/视频素材", "purpose": "素材管理那一格里的「视频素材」" },
-    { "rel": "素材/文件素材", "purpose": "素材管理那一格里的「文件素材」" },
-    { "rel": "素材/设计素材", "purpose": "素材管理那一格里的「设计素材」" },
-    { "rel": "素材/成片", "purpose": "素材管理那一格里的「成片」" }
+    {
+      "rel": "账号",
+      "purpose": "一个账号一个文件夹。项目区(「账号」)读的就是这里。"
+    },
+    {
+      "rel": "选题",
+      "purpose": "一条选题一个文件夹。选题池那一格里的「素材」打开的就是这里。"
+    },
+    {
+      "rel": "素材/选题池",
+      "purpose": "素材管理那一格里的「选题池」"
+    },
+    {
+      "rel": "素材/脚本",
+      "purpose": "素材管理那一格里的「脚本」"
+    },
+    {
+      "rel": "素材/图片素材",
+      "purpose": "素材管理那一格里的「图片素材」"
+    },
+    {
+      "rel": "素材/视频素材",
+      "purpose": "素材管理那一格里的「视频素材」"
+    },
+    {
+      "rel": "素材/文件素材",
+      "purpose": "素材管理那一格里的「文件素材」"
+    },
+    {
+      "rel": "素材/设计素材",
+      "purpose": "素材管理那一格里的「设计素材」"
+    },
+    {
+      "rel": "素材/成片",
+      "purpose": "素材管理那一格里的「成片」"
+    }
   ],
-  "files": [
-    "素材/收藏网址.md"
-  ],
+  "files": [],
   "board_lanes": [
-    "选题策划", "内容调研", "结构与脚本", "素材制作",
-    "后期制作", "发布包装", "发布与互动", "数据复盘"
+    "选题策划",
+    "内容调研",
+    "结构与脚本",
+    "素材制作",
+    "后期制作",
+    "发布包装",
+    "发布与互动",
+    "数据复盘"
   ],
   "onboarding": {
     "projects_seed": "那我们从这个账号聊起。先用一句话说说它是做什么的、给谁看的?",

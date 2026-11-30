@@ -48,6 +48,8 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
   const [date, setDate] = useState(today)
   const [ledger, setLedger] = useState<{ date: string, segments: readonly LedgerSegment[] } | null>(null)
   const [runs, setRuns] = useState<{ date: string, runs: readonly RunSegment[] } | null>(null)
+  /** 台账里此刻还开着的段(不分哪一天开的):「现在」一行在会话列表看不见那一家时读它(2026-11-30 v7 首验)。 */
+  const [ongoing, setOngoing] = useState<readonly LedgerSegment[]>([])
   const [open, setOpen] = useState<BandSegment | null>(null)
   const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState(EMPTY_DRAFT)
@@ -71,21 +73,24 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
       }
       catch { return fallback }
     }
-    const [segments, dayRuns] = await Promise.all([
-      read(`/activity/day?date=${date}`, body => (Array.isArray(body.segments) ? body.segments as LedgerSegment[] : []), [] as LedgerSegment[]),
+    const [day, dayRuns] = await Promise.all([
+      read(`/activity/day?date=${date}`, body => ({
+        segments: Array.isArray(body.segments) ? body.segments as LedgerSegment[] : [],
+        ongoing: Array.isArray(body.ongoing) ? body.ongoing as LedgerSegment[] : [],
+      }), { segments: [] as LedgerSegment[], ongoing: [] as LedgerSegment[] }),
       read(`/collab/runs?date=${date}`, body => (Array.isArray(body.runs) ? body.runs as RunSegment[] : []), [] as RunSegment[]),
     ])
-    setLedger({ date, segments })
+    setLedger({ date, segments: day.segments })
+    setOngoing(day.ongoing)
     setRuns({ date, runs: dayRuns })
   }, [baseUrl, fetchImpl, date])
 
   useEffect(() => { void load() }, [load, tick])
-  // 看今天时一分钟重读一次(还在干活的那段往前长);翻到历史就不读。
+  // 一分钟重读一次:今天那段往前长,「现在」一行要的 ongoing 也跟着新(翻在历史那一天也要它,所以不分哪天)。
   useEffect(() => {
-    if (!isToday) return undefined
     const timer = setInterval(() => setTick(value => value + 1), 60_000)
     return () => clearInterval(timer)
-  }, [isToday])
+  }, [])
 
   const projects = state.projects?.projects ?? []
   const projectName = (id: string | undefined): string => (id === undefined ? '未归类' : projects.find(one => one.id === id)?.name ?? id)
@@ -94,7 +99,7 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
   const colorOf = (source: string): { bg: string, fg: string } => familyOf(source, agentColorOf(state, source))
 
   const pileKeys = useMemo(() => new Set(waitingOf(state).items.map(item => item.key)), [state])
-  const cells = nowCells(state.sessions ?? [], pileKeys)
+  const cells = nowCells(state.sessions ?? [], pileKeys, { agents: state.agents, ongoing, nowSec })
   const ledgerSegments: BandSegment[] = ledger?.date === date ? [...ledger.segments] : []
   const runSegments = (runs?.date === date ? runs.runs : [])
     .map(run => runToSegment(run, tasks, projectName, nowSec))
@@ -166,7 +171,13 @@ export function TimelineModule({ box, header, headingId, baseUrl, fetchImpl, sta
           {cells.map((cell) => {
             const family = colorOf(cell.source)
             return (
-              <span key={cell.source} className="ben-wb__tl-now-cell" data-source={cell.source} data-waiting={cell.waiting}>
+              <span
+                key={cell.source}
+                className="ben-wb__tl-now-cell"
+                data-source={cell.source}
+                data-waiting={cell.waiting}
+                {...(cell.text === TIMELINE_COPY.unread ? { title: TIMELINE_COPY.unreadTip } : {})}
+              >
                 <i className="ben-wb__tl-swatch" style={{ backgroundColor: family.bg, boxShadow: `inset 0 0 0 1px ${family.fg}` }} aria-hidden />
                 {`${nameOf(cell.source)}·${cell.text}`}
                 {cell.waiting && (

@@ -93,6 +93,12 @@ export interface ActivityLedger {
   addManual(input: { source: string, project: string, start: number, end: number, activity: string }): Promise<ActivitySegment>
   /** 某一天(本机日期 YYYY-MM-DD)的段,按开始时刻排。 */
   day(date: string, nowSec: number): Promise<ActivitySegment[]>
+  /**
+   * 此刻还开着的段(不分哪一天开的;end = nowSec,带最新那句在做的事)。「现在」一行用(2026-11-30 v7 首验):
+   * 挂在事项上的会话只从执行对账那一路进 `/state.sessions`,对账核不到来源时那条整条看不见,`agents` 的数却还在 ——
+   * 台账跟的是会话表本身,这里给得出它此刻在做什么。只在内存里(重启后等会话表重新报上来再有)。
+   */
+  current(nowSec: number): ActivitySegment[]
   /** 有台账的那几天(新的在前)。 */
   days(): Promise<string[]>
   /** 等排着的写盘落完(用例与收尾用)。 */
@@ -100,8 +106,8 @@ export interface ActivityLedger {
 }
 
 export function createActivityLedger(opts: { dir: string }): ActivityLedger {
-  /** 此刻开着的段:会话键 → 段键、记在哪一天、最后一次写到几点。 */
-  const open = new Map<string, { key: string, day: string, lastAt: number }>()
+  /** 此刻开着的段:会话键 → 段键、记在哪一天、最后一次写到几点,外加「现在」一行要的那几格(哪家、哪条、项目、几点开的、最新那句)。 */
+  const open = new Map<string, { key: string, day: string, lastAt: number, source: string, session_id: string, project: string, start: number, activity?: string }>()
   let queue: Promise<void> = Promise.resolve()
   const fileOf = (day: string): string => join(opts.dir, `${day}.jsonl`)
   const write = (day: string, line: LedgerLine): void => {
@@ -124,12 +130,19 @@ export function createActivityLedger(opts: { dir: string }): ActivityLedger {
             const at = Math.min(record.status_since, nowSec)
             const key = `${sessionKey}:${at}`
             const day = dayOf(at)
-            open.set(sessionKey, { key, day, lastAt: at })
+            open.set(sessionKey, {
+              key, day, lastAt: at, source: record.agent, session_id: record.session_id, project: record.project, start: at,
+              ...(activity === undefined ? {} : { activity }),
+            })
             write(day, { t: 'start', key, source: record.agent, session_id: record.session_id, project: record.project, at, ...(activity === undefined ? {} : { activity }) })
           }
-          else if (nowSec - current.lastAt >= ACTIVITY_BEAT_SEC) {
-            current.lastAt = nowSec
-            write(current.day, { t: 'still', key: current.key, at: nowSec, ...(activity === undefined ? {} : { activity }) })
+          else {
+            // 最新那句随时跟上(「现在」一行读它);落盘仍按 5 分钟一拍的心跳。
+            if (activity !== undefined) current.activity = activity
+            if (nowSec - current.lastAt >= ACTIVITY_BEAT_SEC) {
+              current.lastAt = nowSec
+              write(current.day, { t: 'still', key: current.key, at: nowSec, ...(activity === undefined ? {} : { activity }) })
+            }
           }
           continue
         }
@@ -159,6 +172,13 @@ export function createActivityLedger(opts: { dir: string }): ActivityLedger {
       try { text = await readFile(fileOf(date), 'utf8') }
       catch { return [] }
       return foldSegments(text.split('\n').filter(line => line.trim() !== ''), nowSec, new Set([...open.values()].map(one => one.key)))
+    },
+    current(nowSec) {
+      return [...open.values()].map(one => ({
+        key: one.key, source: one.source, session_id: one.session_id, project: one.project,
+        start: one.start, end: Math.max(one.lastAt, nowSec), ongoing: true,
+        ...(one.activity === undefined ? {} : { activity: one.activity }),
+      }))
     },
     async days() {
       await queue

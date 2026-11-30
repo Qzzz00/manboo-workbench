@@ -11376,7 +11376,8 @@ export async function startWorkbenchServer(
     /**
      * 会话活跃台账(2026-11-29 第四回合 A + D):项目时间带读一天的段;窗口型来源(ima)手动补一笔。
      *
-     *   GET  /activity/day?date=YYYY-MM-DD   → { date, segments, days }(缺省今天,本机日期)
+     *   GET  /activity/day?date=YYYY-MM-DD   → { date, segments, days, ongoing }(缺省今天,本机日期;
+     *        ongoing = 此刻还开着的段,不分哪一天开的 —— 「现在」一行用,2026-11-30 v7 首验)
      *   POST /activity/manual { source, project, start, end? | minutes?, activity }   缺省 30 分钟;带「手动」标记
      */
     if (path === '/activity/day' && req.method === 'GET') {
@@ -11385,7 +11386,7 @@ export async function startWorkbenchServer(
       const nowSec = Math.floor(Date.now() / 1000)
       const asked = new URL(req.url ?? '/', 'http://x').searchParams.get('date') ?? ''
       const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : localDayOf(new Date())
-      sendJson(res, 200, { date, segments: await activity.day(date, nowSec), days: await activity.days() })
+      sendJson(res, 200, { date, segments: await activity.day(date, nowSec), days: await activity.days(), ongoing: activity.current(nowSec) })
       return
     }
     if (path === '/activity/manual' && req.method === 'POST') {

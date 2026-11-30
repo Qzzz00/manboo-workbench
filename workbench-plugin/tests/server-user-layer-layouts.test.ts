@@ -6,7 +6,7 @@
  * 1. `parseLayoutTemplate`(本体只认格式):好文件 / 坏 JSON / contract 太新 / id 不符 /
  *    project_source 非法 / 模块缺字段 / app 缺 url / skin 文件不在 / 路径不合法 —— 逐条人话;
  * 2. **起步层对照**:读真 `user-layer/起步/布局/ops.json` 走真 parser,folders / files 与本体
- *    常量(TOPIC_DIR、OPS_ASSET_DIRS、OPS_FAVORITES_REL)逐项相等(读源头比对,不逐字抄),
+ *    常量(TOPIC_DIR、OPS_ASSET_DIRS)逐项相等(读源头比对,不逐字抄),
  *    board_lanes 长度 8;
  * 3. 服务那一半:scan() 列清单(指纹 / 皮肤指纹)、ensure() 缺才放(她改过的永不覆盖)、
  *    删了 → 模板系统退回 product 并在 detail 里说一句人话。
@@ -20,7 +20,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createUserLayerService, LAYOUT_SEED_MARKER, parseLayoutTemplate } from '../src/server/userLayer.ts'
 import { createTemplateService } from '../src/server/templateStore.ts'
-import { OPS_ASSET_DIRS, OPS_FAVORITES_REL, PRODUCT_TEMPLATE, TOPIC_DIR, setWorkbenchTemplateSource } from '../src/templates.ts'
+import { OPS_ASSET_DIRS, PRODUCT_TEMPLATE, TOPIC_DIR, setWorkbenchTemplateSource } from '../src/templates.ts'
 import { loadStarterLayoutTemplate, STARTER_LAYOUTS_DIR, STARTER_LAYER_DIR } from './helpers/starterLayer.ts'
 
 const dirs: string[] = []
@@ -201,14 +201,16 @@ describe('起步层对照(读真文件,走真 parser)', () => {
     expect(template.project_source).toBe('accounts')
   })
 
-  it('folders / files 与本体命名契约逐项相等(TOPIC_DIR、OPS_ASSET_DIRS、OPS_FAVORITES_REL)', async () => {
+  it('folders 与本体命名契约逐项相等(TOPIC_DIR、OPS_ASSET_DIRS);files 为空(2026-11-30:收藏网址改由小组件自己管,模板不再预建)', async () => {
     const template = await loadStarterLayoutTemplate()
     expect(template.folders.map(one => one.rel)).toEqual([
       '账号',
       TOPIC_DIR,
       ...OPS_ASSET_DIRS.map(name => `素材/${name}`),
     ])
-    expect(template.files).toEqual([OPS_FAVORITES_REL])
+    // 2026-11-30 新契约:起步层 ops.json 的 files 是空的 —— 收藏网址不再由模板预建空文件,
+    // 链接经 iPhone 分享流进导入器,素材管理格里的「收藏网址」页签经 GET /module/data 自己读。
+    expect(template.files).toEqual([])
   })
 
   it('board_lanes 是八环节', async () => {

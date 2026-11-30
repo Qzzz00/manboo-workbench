@@ -405,20 +405,20 @@ describe('apply', () => {
     await writeFile(join(cwd, '素材/脚本/旧稿.md'), '别动我')
     const { service } = await makeService({ cwd })
     const result = await service.apply('ops')
-    // 2026-09-21 第八格:folders 之后还种一个文件(素材/收藏网址.md),它也算这次"建出来的"。
-    expect(result.folders_made).toEqual([...OPS_TEMPLATE.folders.map(f => f.rel), ...OPS_TEMPLATE.files])
+    // 2026-11-30 新契约:不再预建收藏网址.md(小组件自己管),folders_made 只剩文件夹。
+    expect(result.folders_made).toEqual(OPS_TEMPLATE.folders.map(f => f.rel))
     expect(result.folder_errors).toEqual([])
     expect(await readFile(join(cwd, '素材/脚本/旧稿.md'), 'utf8')).toBe('别动我')
-    expect((await readdir(join(cwd, '素材'))).sort()).toEqual([...OPS_ASSET_DIRS, '收藏网址.md'].sort())
+    expect((await readdir(join(cwd, '素材'))).sort()).toEqual([...OPS_ASSET_DIRS].sort())
   })
 
-  it('第八格「收藏网址」:种一份带格式说明的空文件', async () => {
+  it('收藏网址不再由模板预建空文件(2026-11-30:改由小组件自己管,经 /module/data 读导入清单)', async () => {
     const cwd = await tmpDir('cwd-')
     const { service } = await makeService({ cwd })
-    await service.apply('ops')
-    const text = await readFile(join(cwd, OPS_FAVORITES_REL), 'utf8')
-    expect(text).toContain('# 收藏网址')
-    expect(text).toContain('- [标题](链接) —— 备注')
+    const result = await service.apply('ops')
+    // apply 之后那个文件不该出现;没发生的事也不许写进 folders_made。
+    await expect(readFile(join(cwd, OPS_FAVORITES_REL), 'utf8')).rejects.toThrow()
+    expect(result.folders_made).not.toContain(OPS_FAVORITES_REL)
   })
 
   it('收藏网址**已经有了就一个字不动**(那是他攒的东西,不是模板产物)', async () => {

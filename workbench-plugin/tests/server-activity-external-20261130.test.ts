@@ -81,10 +81,13 @@ describe('台账 · 外部自报', () => {
     expect(segments.map(one => [one.start, one.end, one.ongoing])).toEqual([[T0, T0, false], [T0 + 900, T0 + 960, true]])
   })
 
-  it('waiting 不按 3 分钟降级(它停着等人,不会再跳);done / idle 收段', async () => {
+  // 第五回合补充(2026-11-30,心跳改 Mac 侧探测):探测端在哪一态都 60–90 秒保活一跳,所以哪一态都按 3 分钟算失联
+  // (原来「waiting 不降级、挂 12 小时」是因为虚拟机里的 Claude 停着等人时不会再跳;现在 App 一关才不跳)。
+  it('waiting 同样按 3 分钟降级(有保活就不会断);done / idle 收段', async () => {
     const ledger = createActivityLedger({ dir: tmp() })
     ledger.external({ ...CLAUDE, state: 'waiting', activity: '等他拍板' }, T0)
-    expect(ledger.externalNow(T0 + 3600)[0]).toMatchObject({ state: 'waiting', stale: false })
+    expect(ledger.externalNow(T0 + 120)[0]).toMatchObject({ state: 'waiting', stale: false })
+    expect(ledger.externalNow(T0 + 3600)[0]).toMatchObject({ state: 'waiting', stale: true })
     ledger.external({ ...CLAUDE, state: 'working' }, T0 + 3700)
     ledger.external({ ...CLAUDE, state: 'done' }, T0 + 3800)
     await ledger.flush()

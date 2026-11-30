@@ -9,10 +9,15 @@
  * - **合并去重**:同一条线程老的 rollout 那一路最近报过(`claimedByRollout`),就让给它 —— rollout 是 Codex 的原始记录,
  *   带「在做什么」,比投影库新;只在新库里的线程由这里报。只有老的那一路时,这里一条都不报,行为照旧。
  * - 状态 / 标题 / 时刻没变不重复报;报过在跑、后来新鲜度过了窗口(没收尾的老回合)→ 补一条 offline 收尾,不让它一直「在跑」。
+ * - **第三路:`logs_<N>.sqlite`**(2026-11-30 第五回合补充②,读法见 codexLogsDb.ts):ChatGPT.app 内嵌的 Codex 不写 rollout、
+ *   也不写 thread_history,它的活动只在日志库里。近 5 分钟有干活类的行 → 报一条整家的在跑会话(`codex-app-server`;
+ *   拿得到标题带标题,拿不到写「在干活」),这一段从头到尾 `ts` 不变;静下来(或库读不了)→ 收成做完。三路取并集,
+ *   日志库那一路缺席不影响另两路;日志库或另两路随便哪一路读通,都算 Codex 接上。日志库写得勤,它的文件事件只走限频那一档。
  */
 import { watch as fsWatch } from 'node:fs'
 import type { WorkbenchEvent } from '../protocol.ts'
 import { readCodexHistory, type CodexHistoryRead } from './codexHistoryDb.ts'
+import { CODEX_APP_SERVER_SESSION, CODEX_LOGS_WORKING_TEXT, readCodexLogs, type CodexLogsRead } from './codexLogsDb.ts'
 import { UNKNOWN_PROJECT } from './sessions.ts'
 
 /** 老 rollout 那一路报过的线程,多久之内算「它在管」(同 rollout 的空闲收尾刻度)。 */
@@ -55,6 +60,8 @@ export interface CodexHistoryFeedOptions {
   watch?: (dir: string, listener: (eventType: string, filename: string | null) => void) => { close: () => void, unref?: () => void }
   /** 读库(测试可换)。 */
   read?: (input: { codexHome: string, nowMs: number }) => CodexHistoryRead
+  /** 读日志库那一路(测试可换;缺省 codexLogsDb.readCodexLogs)。 */
+  readLogs?: (input: { codexHome: string, nowMs: number }) => CodexLogsRead
 }
 
 export interface CodexHistoryFeed {
@@ -63,26 +70,82 @@ export interface CodexHistoryFeed {
   stop: () => void
 }
 
-/** 哪些文件变了值得重读:分页历史库与对话总表(含 WAL)。日志库之类一律不理。 */
+/** 哪些文件变了值得马上重读:分页历史库与对话总表(含 WAL)。 */
 const WATCHED_FILE = /^(thread_history|state)_\d+\.sqlite(-wal)?$/
+/** 日志库(第三路):写得勤(两三秒一行),它的文件事件只走限频那一档,不强制重读。 */
+const WATCHED_LOGS = /^logs_\d+\.sqlite(-wal)?$/
 
 export function startCodexHistoryFeed(options: CodexHistoryFeedOptions): CodexHistoryFeed {
   const nowMs = options.nowMs ?? (() => Date.now())
   const minIntervalMs = options.minIntervalMs ?? 5_000
   const debounceMs = options.debounceMs ?? 800
   const read = options.read ?? readCodexHistory
+  const readLogs = options.readLogs ?? readCodexLogs
+  /** 日志库那一路此刻报着的那条在跑会话:这一段从哪一秒开始、标题 / cwd、项目。 */
+  let appServer: { since: number, key: string, project: string } | undefined
   /** 每条线程上次报过的指纹与状态。 */
   const lastApplied = new Map<string, { fingerprint: string, type: string }>()
   let lastReadAt = Number.NEGATIVE_INFINITY
   let inflight: Promise<void> | undefined
   let debounce: ReturnType<typeof setTimeout> | undefined
+  /** 这一轮去抖里有没有历史库 / 总表的事件(有就强制重读;只有日志库的事件走限频)。 */
+  let debounceForce = false
   let stopped = false
 
   async function readOnce(): Promise<void> {
-    const result = read({ codexHome: options.codexHome, nowMs: nowMs() })
-    if (!result.ok || stopped) return
+    const at = nowMs()
+    const result = read({ codexHome: options.codexHome, nowMs: at })
+    if (stopped) return
+    let readable = false
+    if (result.ok) {
+      readable = true
+      await applyHistory(result.threads)
+    }
+    if (stopped) return
+    const logs = readLogs({ codexHome: options.codexHome, nowMs: at })
+    if (logs.ok) readable = true
+    await applyLogs(logs, at)
+    if (stopped || !readable) return
+    // 读通了报一声放在最后:会话收尾的 offline 会把整家记成不在线,源本身还读得到,这里立回来。
+    try { options.onReadable?.() }
+    catch { /* 报不上不连累上报 */ }
+  }
+
+  /** 第三路:日志库近 5 分钟有干活的行 → 一条整家的在跑会话;静下来 / 读不了 → 收成做完。 */
+  async function applyLogs(logs: CodexLogsRead, at: number): Promise<void> {
+    if (logs.ok && logs.working) {
+      const key = `${logs.title ?? ''}|${logs.cwd ?? ''}`
+      if (appServer !== undefined && appServer.key === key) return
+      const since = appServer?.since ?? logs.since ?? Math.floor(at / 1000)
+      let project: string | undefined
+      if (logs.cwd !== undefined && options.resolveProject !== undefined) {
+        try { project = await options.resolveProject(logs.cwd) }
+        catch { project = undefined }
+      }
+      if (stopped) return
+      appServer = { since, key, project: project ?? UNKNOWN_PROJECT }
+      options.applyEvent({
+        agent: 'codex',
+        session_id: CODEX_APP_SERVER_SESSION,
+        project: appServer.project,
+        ...(logs.cwd === undefined ? {} : { cwd: logs.cwd }),
+        type: 'running',
+        ...(logs.title === undefined
+          ? { activity: { line: CODEX_LOGS_WORKING_TEXT, at: new Date(at).toISOString() } }
+          : { title: logs.title }),
+        ts: since,
+      })
+      return
+    }
+    if (appServer === undefined) return
+    const project = appServer.project
+    appServer = undefined
+    options.applyEvent({ agent: 'codex', session_id: CODEX_APP_SERVER_SESSION, project, type: 'done', ts: Math.floor(at / 1000) })
+  }
+
+  async function applyHistory(threads: Extract<CodexHistoryRead, { ok: true }>['threads']): Promise<void> {
     const present = new Set<string>()
-    for (const thread of result.threads) {
+    for (const thread of threads) {
       present.add(thread.id)
       if (options.claimedByRollout?.(thread.id) === true) continue
       const fingerprint = [thread.type, thread.reason ?? '', thread.ts, thread.title ?? '', thread.cwd ?? ''].join('|')
@@ -112,9 +175,6 @@ export function startCodexHistoryFeed(options: CodexHistoryFeedOptions): CodexHi
       if (applied.type !== 'running' || options.claimedByRollout?.(id) === true) continue
       options.applyEvent({ agent: 'codex', session_id: id, project: UNKNOWN_PROJECT, type: 'offline', ts: Math.floor(nowMs() / 1000) })
     }
-    // 读通了报一声放在最后:上面某条会话收尾的 offline 会把整家记成不在线,源本身还读得到,这里立回来。
-    try { options.onReadable?.() }
-    catch { /* 报不上不连累上报 */ }
   }
 
   function refresh(force = false): Promise<void> {
@@ -134,11 +194,15 @@ export function startCodexHistoryFeed(options: CodexHistoryFeedOptions): CodexHi
     const watch = options.watch ?? ((dir, listener) => fsWatch(dir, { persistent: false }, listener))
     watcher = watch(options.codexHome, (_eventType, filename) => {
       if (stopped) return
-      if (filename !== null && !WATCHED_FILE.test(filename)) return
+      const logsOnly = filename !== null && WATCHED_LOGS.test(filename)
+      if (filename !== null && !logsOnly && !WATCHED_FILE.test(filename)) return
+      if (!logsOnly) debounceForce = true
       if (debounce !== undefined) return
       debounce = setTimeout(() => {
         debounce = undefined
-        void refresh(true)
+        const force = debounceForce
+        debounceForce = false
+        void refresh(force)
       }, debounceMs)
       debounce.unref?.()
     })

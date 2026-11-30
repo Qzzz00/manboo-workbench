@@ -44,7 +44,8 @@ export type CodexHistoryRead =
   | { ok: true, db: string, threads: CodexHistoryThread[] }
   | { ok: false, reason: 'missing' | 'unreadable' | 'schema' }
 
-function newestDb(dir: string, pattern: RegExp): string | undefined {
+/** 目录里编号最大的那一份库(`<名字>_<N>.sqlite`);codexLogsDb.ts 也用。 */
+export function newestDb(dir: string, pattern: RegExp): string | undefined {
   let best: { n: number, name: string } | undefined
   let names: string[]
   try { names = readdirSync(dir) }
@@ -64,13 +65,14 @@ export function newestThreadHistoryDb(codexHome: string): string | undefined {
 }
 
 /** 只读打开:`-wal` 在(App 在跑,新行在 WAL 里)就直开;不在用 immutable,不给 Codex 的目录添 `-shm`(同 codexThreadIndex)。 */
-function openReadOnly(path: string): DatabaseSync {
+export function openReadOnly(path: string): DatabaseSync {
   if (existsSync(`${path}-wal`)) return new DatabaseSync(path, { readOnly: true })
   const uri = `file:${path.split('/').map(segment => encodeURIComponent(segment)).join('/')}?immutable=1`
   return new DatabaseSync(uri, { readOnly: true })
 }
 
-function columnsOf(db: DatabaseSync, table: string): Set<string> {
+/** 一张表有哪些列(只看表结构,不读数据)。codexLogsDb.ts 也用。 */
+export function columnsOf(db: DatabaseSync, table: string): Set<string> {
   const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<Record<string, unknown>>
   return new Set(rows.map(row => String(row.name)))
 }

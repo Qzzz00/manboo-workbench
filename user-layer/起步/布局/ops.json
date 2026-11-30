@@ -23,7 +23,8 @@
     { "id": "aicost", "order": 5, "basis_pct": 16, "row": 4, "width_pct": 42 },
     { "id": "slot", "order": 6, "basis_pct": 30, "row": 5, "hidden": true },
     { "id": "usage", "order": 7, "basis_pct": 22, "row": 5, "width_pct": 25, "hidden": true },
-    { "id": "quota", "order": 8, "basis_pct": 12, "row": 5, "width_pct": 25, "hidden": true }
+    { "id": "quota", "order": 8, "basis_pct": 12, "row": 5, "width_pct": 25, "hidden": true },
+    { "id": "fitness", "order": 9, "basis_pct": 16, "row": 4, "width_pct": 42 }
   ],
   "landscape": [
     { "id": "slot", "order": 0, "basis_pct": 70, "row": 0, "col": 0, "width_pct": 64 },
@@ -34,7 +35,8 @@
     { "id": "files", "order": 5, "basis_pct": 26, "row": 1, "width_pct": 58, "region": "deck" },
     { "id": "aicost", "order": 6, "basis_pct": 26, "row": 1, "width_pct": 42, "region": "deck" },
     { "id": "usage", "order": 7, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true },
-    { "id": "quota", "order": 8, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true }
+    { "id": "quota", "order": 8, "basis_pct": 26, "row": 1, "width_pct": 25, "region": "deck", "hidden": true },
+    { "id": "fitness", "order": 9, "basis_pct": 26, "row": 1, "width_pct": 42, "region": "deck" }
   ],
   "apps": [
     { "kind": "native", "key": "codex", "label": "ChatGPT", "app_name": "ChatGPT", "bundle_id": "com.openai.codex" },

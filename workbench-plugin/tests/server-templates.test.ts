@@ -112,12 +112,12 @@ describe('模板定义', () => {
    * 协作区、消耗数据、余额收起;发布计划、今天的待办、随手记从排布里撤掉(组件本体不删)。
    *
    * 2026-11-29 第三回合:「今天的待办」那一格以「今日待办 · 目标」回来(右栏上半,三档 + 拖动排序 + 周 / 月目标),
-   * 底排多一格「AI 工具成本」(手动记账 + 3D 金字塔)。
+   * 底排多一格「AI 工具成本」(手动记账 + 3D 金字塔;2026-11-30 第六回合改叫「账户余额」,只剩余额大数字 + 流水)。
    *
    * 2026-11-29 第四回合(协作区收编):协作区那一格(projects)换成「项目时间带」、默认展开 —— 横屏在右侧栏顶上,
    * 竖屏在流水线下面一行;旧协作区收进「展开完整协作区」。
    */
-  it('运营横屏:中间大区是内容流水线,右侧栏 项目时间带 / 今日待办 · 目标 / 数据复盘,底部 素材管理 / AI 工具成本', () => {
+  it('运营横屏:中间大区是内容流水线,右侧栏 项目时间带 / 今日待办 · 目标 / 数据复盘,底部 素材管理 / 账户余额', () => {
     const shown = OPS_TEMPLATE.landscape.filter(m => m.hidden !== true)
     expect(shown.filter(m => m.region === 'stage').map(m => m.id)).toEqual(['pipeline'])
     const side = shown.filter(m => m.id === 'projects' || m.region === 'side').map(m => m.id)
@@ -144,14 +144,15 @@ describe('模板定义', () => {
     expect(PRODUCT_TEMPLATE.portrait.some(m => m.id === 'notes')).toBe(true)
   })
 
-  it('第三回合:today 那一格露着、叫「今日待办 · 目标」;aicost 是新的一格「AI 工具成本」', () => {
+  it('第三回合:today 那一格露着、叫「今日待办 · 目标」;aicost 是新的一格「账户余额」', () => {
     for (const modules of [OPS_TEMPLATE.landscape, OPS_TEMPLATE.portrait]) {
       expect(modules.find(m => m.id === 'today')?.hidden, 'today').not.toBe(true)
       expect(modules.find(m => m.id === 'aicost')?.hidden, 'aicost').not.toBe(true)
     }
     expect(templateModuleTitle(OPS_TEMPLATE, 'today')).toBe('今日待办 · 目标')
-    expect(templateModuleTitle(OPS_TEMPLATE, 'aicost')).toBe('AI 工具成本')
-    expect(DEFAULT_MODULE_TITLES.aicost).toBe('AI 工具成本')
+    // 2026-11-30 第六回合:这一格改成「账户余额」(模块 id、布局格不动)。
+    expect(templateModuleTitle(OPS_TEMPLATE, 'aicost')).toBe('账户余额')
+    expect(DEFAULT_MODULE_TITLES.aicost).toBe('账户余额')
   })
 
   it('选题池那一格不在运营排布里了(流水线接替它;不是选题的事项归协作区)', () => {
@@ -163,7 +164,7 @@ describe('模板定义', () => {
     expect(OPS_TEMPLATE.portrait).not.toEqual(PRODUCT_TEMPLATE.portrait)
   })
 
-  it('运营竖屏从上到下:内容流水线 → 项目时间带(第四回合)→ 今日待办 · 目标 → 数据复盘 → 素材管理 / AI 工具成本', () => {
+  it('运营竖屏从上到下:内容流水线 → 项目时间带(第四回合)→ 今日待办 · 目标 → 数据复盘 → 素材管理 / 账户余额', () => {
     const shown = OPS_TEMPLATE.portrait.filter(m => m.hidden !== true)
     expect(shown.map(m => m.id)).toEqual(['pipeline', 'projects', 'today', 'review', 'files', 'aicost'])
     expect(shown.map(m => m.row)).toEqual([0, 1, 2, 3, 4, 4])

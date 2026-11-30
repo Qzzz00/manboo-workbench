@@ -162,10 +162,11 @@ describe('新起步层 · 自媒体横屏', () => {
     expect(within(cols[2]!).getByText('金毛的一天')).toBeInTheDocument()
   })
 
-  it('右侧栏 项目时间带(第四回合) / 今日待办 · 目标 / 数据复盘;底部一排 素材管理 / AI 工具成本(第三回合)', async () => {
+  it('右侧栏 项目时间带(第四回合) / 今日待办 · 目标 / 数据复盘;底部一排 素材管理 / 账户余额(第三回合)', async () => {
     await renderLandscape(opsState())
     expect(regionTitles('.ben-wb__land-side')).toEqual(['项目时间带', '今日待办 · 目标', '数据复盘'])
-    expect(regionTitles('.ben-wb__land-deck')).toEqual(['素材管理', 'AI 工具成本'])
+    // 第六回合(2026-11-30):「AI 工具成本」改叫「账户余额」(id、格子不动)。
+    expect(regionTitles('.ben-wb__land-deck')).toEqual(['素材管理', '账户余额'])
   })
 
   it('收起的正好是 消耗数据 / 余额(工具条里点得回来,不是删掉;协作区第四回合起收编成项目时间带,不再收起)', async () => {

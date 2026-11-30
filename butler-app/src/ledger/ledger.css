@@ -1,0 +1,45 @@
+/*
+ * 手机记账页(2026-11-30,工作台第六回合「账户余额与手机记账」)。
+ *
+ * 独占 `ba-ledger` 前缀、单独一个文件(同 homeRail.css 的理由:styles.css 那一大份是好几张卡同时在改的地方)。
+ * 按钮 / 输入框借 App 现有的 `ba-btn` / `ba-input`;颜色只用 styles.css 顶上那份变量 —— 黑白灰,
+ * 外加支出那颗徽标与花超了的余额用 `--ba-danger`(维护者:配色照旧黑白红,不自造新色系)。字号一律用那几个 rem 变量。
+ */
+.ba-ledger { display: grid; gap: 14px; padding: 12px 16px calc(16px + var(--ba-safe-bottom)); }
+.ba-ledger__head { display: grid; gap: 12px; }
+.ba-ledger__balance, .ba-ledger__month { display: grid; gap: 2px; }
+.ba-ledger__k { color: var(--ba-fg-2); font-size: var(--ba-fs-sub); }
+.ba-ledger__big {
+  font-size: calc(var(--ba-fs-caption) * 2); line-height: 1.1; font-weight: 600; color: var(--ba-fg);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.ba-ledger__big[data-negative="true"] { color: var(--ba-danger); }
+.ba-ledger__months { display: flex; gap: 24px; }
+.ba-ledger__mnum { font-size: var(--ba-fs-title); color: var(--ba-fg); font-variant-numeric: tabular-nums; }
+.ba-ledger__form { display: grid; gap: 10px; }
+.ba-ledger__seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.ba-ledger__chip { padding: 8px 14px; font-size: var(--ba-fs-body); }
+.ba-ledger__chip[aria-pressed="true"] { background: var(--ba-accent); border-color: var(--ba-accent); color: var(--ba-btn-fg); }
+.ba-ledger__row { display: flex; gap: 8px; }
+.ba-ledger__amount { flex: 1 1 auto; min-width: 0; }
+.ba-ledger__when { flex: 0 0 auto; }
+.ba-ledger__note { margin: 0; color: var(--ba-fg-2); font-size: var(--ba-fs-sub); }
+.ba-ledger__note[data-tone="bad"] { color: var(--ba-danger); }
+.ba-ledger__list { list-style: none; margin: 0; padding: 0; display: grid; }
+.ba-ledger__item {
+  display: flex; align-items: center; gap: 10px; min-height: 44px;
+  border-bottom: 1px solid var(--ba-line); font-size: var(--ba-fs-body); color: var(--ba-fg);
+}
+.ba-ledger__day { flex: none; color: var(--ba-fg-2); font-size: var(--ba-fs-sub); font-variant-numeric: tabular-nums; }
+.ba-ledger__badge {
+  flex: none; padding: 0 6px; border: 1px solid var(--ba-line); border-radius: 6px;
+  color: var(--ba-fg-2); font-size: var(--ba-fs-min); line-height: 1.6;
+}
+.ba-ledger__badge[data-kind="spend"] { border-color: var(--ba-danger); color: var(--ba-danger); }
+.ba-ledger__tool { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ba-ledger__num { flex: none; font-variant-numeric: tabular-nums; }
+.ba-ledger__del {
+  flex: none; width: 44px; height: 44px; border: 0; background: transparent;
+  color: var(--ba-fg-3); font-size: var(--ba-fs-title); cursor: pointer;
+}
+.ba-ledger__confirm { flex: none; display: flex; gap: 6px; }

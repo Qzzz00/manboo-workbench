@@ -1049,11 +1049,53 @@ export interface QuietView {
   reason?: string;
 }
 
+/**
+ * 小账本记账(2026-11-30,工作台第六回合「账户余额与手机记账」)—— 与 workbench-plugin/src/protocol.ts 的
+ * `DESK_COST_TOOLS` / `DeskCostRecord` / `DeskSummary` / `DeskView` 逐字一致(改那边就得同时改这边)。
+ * 一个总钱袋:余额 = 累计充值 − 累计支出;**余额由电脑算好放在 `summary` 里,手机原样显示,不自己再算**。
+ */
+export const DESK_COST_TOOLS = ['Codex', 'Claude', 'Kimi', '其他'] as const;
+export type DeskCostTool = typeof DESK_COST_TOOLS[number];
+export type DeskCostKind = 'topup' | 'spend';
+
+/** 一笔记账。`at` 是那一天(`YYYY-MM-DD`,电脑本机日期);金额单位元、恒为正,进出看 `kind`。 */
+export interface DeskCostRecord {
+  id: string;
+  kind: DeskCostKind;
+  tool: DeskCostTool;
+  amount: number;
+  at: string;
+  created_at: string;
+}
+
+export interface DeskSummary {
+  /** 累计充值 − 累计支出(花超了是负数)。 */
+  balance: number;
+  /** 「本月」是哪个月(`YYYY-MM`,电脑本机)。 */
+  month: string;
+  month_topup: number;
+  month_spend: number;
+}
+
+export interface DeskView {
+  goals: { week: string; month: string };
+  /** 新的在前。 */
+  cost: readonly DeskCostRecord[];
+  today_order: readonly string[];
+  /** 第六回合起电脑每次都给;缺席 = 电脑上还是旧版工作台(它会把支出当充值记,手机据此不让记)。 */
+  summary?: DeskSummary;
+}
+
 export interface WorkbenchState {
   /** 「多人协作区」总开关(2026-11-09,电脑那边如实下发)。**缺席 = 关**:老工作台 / 掉线一律收起入口。 */
   collab_enabled?: boolean;
   now: string;
   stale: boolean;
+  /**
+   * 小账本(2026-11-30,工作台第六回合):电脑只在非缺省模板(自媒体运营)下给;缺席 = 电脑上没开小账本
+   * (切在做产品模板,或老工作台)。手机记账页读它。
+   */
+  desk?: DeskView;
   /** Agent 登记表(卡 Q):正在办、各家正在办、各家叫什么都读它。老工作台没有这一格。 */
   agent_registry?: AgentRegistryView;
   /** 「先问我」那一档在等批的操作(2026-09-24 统一输入框)。手机首页「等你确认」里能点。 */

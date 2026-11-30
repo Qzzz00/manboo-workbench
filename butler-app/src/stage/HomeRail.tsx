@@ -80,7 +80,7 @@
  * 现在走 `--ba-gap-rail-cards`(styles.css 顶上那一份变量里),量数在交接第四节。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MEETING_TITLE } from '../nav/navModel';
+import { MEETING_TITLE, PAGE_TITLES } from '../nav/navModel';
 import { StageIcon, type IconName } from './icons';
 import './homeRail.css';
 
@@ -102,6 +102,11 @@ export const RAIL_NEWS_NAME = '资讯';
  * 不在这儿另写一个「会议」:读屏念的、长按飘的,与到了之后看到的必须是同一处。
  */
 export const RAIL_MEETING_NAME = MEETING_TITLE;
+/**
+ * 记账那颗(2026-11-30,工作台第六回合「账户余额与手机记账」)。**就是记账页返回头上那个字符串**(`PAGE_TITLES.ledger`),
+ * 理由同会议那颗。
+ */
+export const RAIL_LEDGER_NAME = PAGE_TITLES.ledger;
 /** 资讯那颗亮着小点时,读屏在名字后面念的那一句。 */
 export const RAIL_NEWS_PODCAST_TEXT = '今天的播客能听了';
 /** 会议那颗亮着小点时(2026-10-10):有一场待开的会在等她答一问,或者预案卡好了 —— 会前推到手机上的就是它。 */
@@ -126,6 +131,11 @@ export interface HomeRailProps {
    * 不带角标、不带小点(理由在文件头)。缺席时这一颗整个不画。
    */
   meeting?: { prep?: boolean; onOpen(): void };
+  /**
+   * 「记账」那颗(2026-11-30,第七颗,排在最后)。点进记账页:填金额、点「记一笔」—— 两步记一笔。
+   * 不带角标、不带小点(余额不是「要你处理」的数)。缺席时这一颗整个不画。
+   */
+  ledger?: { onOpen(): void };
 }
 
 interface RailItem {
@@ -173,7 +183,7 @@ function RailButton({ item, onHold, onRelease, onOpen }: {
   );
 }
 
-export function HomeRail({ missed, history, today, calls, news, meeting }: HomeRailProps) {
+export function HomeRail({ missed, history, today, calls, news, meeting, ledger }: HomeRailProps) {
   /** 此刻在飘哪个名字(长按)。 */
   const [named, setNamed] = useState<string | null>(null);
   const timer = useRef<number | null>(null);
@@ -249,6 +259,13 @@ export function HomeRail({ missed, history, today, calls, news, meeting }: HomeR
       label: meeting.prep === true ? `${RAIL_MEETING_NAME},${RAIL_MEETING_PREP_TEXT}` : `打开「${RAIL_MEETING_NAME}」`,
       ...(meeting.prep === true ? { dot: true } : {}),
       onOpen: meeting.onOpen,
+    }]),
+    // 记账排在最后(2026-11-30,工作台第六回合):`ticket` 也取自那份 Tabler 库,没有新来源。
+    ...(ledger === undefined ? [] : [{
+      name: RAIL_LEDGER_NAME,
+      icon: 'ticket' as const,
+      label: `打开「${RAIL_LEDGER_NAME}」`,
+      onOpen: ledger.onOpen,
     }]),
   ];
 

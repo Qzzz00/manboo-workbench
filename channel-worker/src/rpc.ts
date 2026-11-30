@@ -645,6 +645,13 @@ export const RPC_ALLOWED: readonly { method: RpcMethod, path: string | RegExp }[
    */
   { method: 'POST', path: '/diag/send' },
   { method: 'GET', path: '/diag/send' },
+  /**
+   * 手机「记账」(2026-11-30,工作台第六回合「账户余额与手机记账」):记一笔、删一笔,出门在外也记得上。
+   * 维护者拍板加这两条(不加的话手机只在家里局域网能记)。8791 那边照旧按设备令牌判 `trusted`(那道门一行没动);
+   * 周 / 月目标(`/desk/goals`)、今日待办手排顺序(`/desk/order`)手机不碰,**不进**。余额从 `/state.desk` 读(上面那条 GET)。
+   */
+  { method: 'POST', path: '/desk/cost/add' },
+  { method: 'POST', path: '/desk/cost/remove' },
 ]
 
 /**

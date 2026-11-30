@@ -96,6 +96,8 @@ describe('台账 · 外部自报', () => {
     const dir = tmp()
     const ledger = createActivityLedger({ dir })
     ledger.external({ ...CLAUDE, state: 'working', activity: '写交接' }, T0)
+    // 中间照规矩跳一下(3 分钟内),不然这一段在 T0 之后就算失联、收在 T0。
+    ledger.external({ ...CLAUDE, state: 'working', activity: '写交接' }, T0 + 150)
     ledger.external({ ...CLAUDE, state: 'waiting', activity: '等他看交接' }, T0 + 300)
     await ledger.flush()
     const again = createActivityLedger({ dir })

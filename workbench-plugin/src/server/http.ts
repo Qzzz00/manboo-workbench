@@ -561,8 +561,8 @@ import { revisionNoteOf, revisionStyleOfDiff } from './styleHabits.ts'
 import { DEFAULT_COMPOSER_MODE, isTaskAssigneeValue } from '../protocol.ts'
 import type { SessionView as ItemSessionView, TasksState as ItemTasksState } from '../protocol.ts'
 import type { SessionPlaced, SessionProposal } from '../protocol.ts'
-import { DESK_COST_TOOLS, TODAY_VIEWS, TODAY_VIEW_TITLES } from '../protocol.ts'
-import type { DeskCostTool } from '../protocol.ts'
+import { DESK_COST_KINDS, DESK_COST_TOOLS, TODAY_VIEWS, TODAY_VIEW_TITLES } from '../protocol.ts'
+import type { DeskCostKind, DeskCostTool } from '../protocol.ts'
 import type { TodayViewStyle } from '../protocol.ts'
 import {
   DELEGATE_DEFAULT_TEXT, EXPERIMENT_OFF_LINE, FIRST_USE_SAY, audienceOf, experimentOfUnderstanding, experimentsOf,
@@ -11501,12 +11501,16 @@ export async function startWorkbenchServer(
         return
       }
       if (path === '/desk/cost/add') {
+        // 第六回合(2026-11-30「账户余额」):分充值 / 支出;不给 kind = 充值(第三回合的老调用方只记充值)。
+        // 门禁就是上面那一行 trusted(本机回环或配对设备令牌)—— 已配对的手机本来就带令牌,一行没动。
+        const kind = raw.kind === undefined ? 'topup' : raw.kind
+        if (!(DESK_COST_KINDS as readonly unknown[]).includes(kind)) { sendJson(res, 400, { error: `kind 只认 ${DESK_COST_KINDS.join(' / ')}` }); return }
         if (!(DESK_COST_TOOLS as readonly unknown[]).includes(raw.tool)) { sendJson(res, 400, { error: `tool 只认 ${DESK_COST_TOOLS.join(' / ')}` }); return }
         const amount = raw.amount
         if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) { sendJson(res, 400, { error: 'amount 必须是正数(元)' }); return }
         const at = raw.at === undefined ? localDayOf(new Date()) : raw.at
         if (typeof at !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(at)) { sendJson(res, 400, { error: 'at 必须是 YYYY-MM-DD' }); return }
-        const record = await desk.addCost({ tool: raw.tool as DeskCostTool, amount: Math.round(amount * 100) / 100, at })
+        const record = await desk.addCost({ kind: kind as DeskCostKind, tool: raw.tool as DeskCostTool, amount: Math.round(amount * 100) / 100, at })
         broadcast({ kind: 'snapshot', state: await composeState() })
         sendJson(res, 200, { ok: true, record })
         return

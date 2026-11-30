@@ -3252,7 +3252,7 @@ export const LAYOUT_MODULE_IDS = [
   // 2026-11-28(自媒体布局重建):内容流水线 —— 选题按「构思 / 制作 / 发布 / 复盘」四态分列,点卡开指挥台。
   // 只进自媒体模板(横屏占中间大区,见 LayoutModule.region 的 'stage');同 today,老布局缺它时读路径按模板补。
   'pipeline',
-  // 2026-11-29 自媒体布局第三回合:「AI 工具使用成本」看板(手动记账 + 3D 金字塔;数据在 /state.desk.cost)。
+  // 2026-11-29 自媒体布局第三回合:「AI 工具使用成本」看板(数据在 /state.desk.cost);2026-11-30 第六回合改成「账户余额」。
   'aicost',
 ] as const
 
@@ -8038,17 +8038,41 @@ export interface TodayTodoGroup {
 }
 
 /** `/state.today_todos`。`date` / `tomorrow` 按电脑本机时区算(「延到明天」写的就是 `tomorrow`)。 */
-/** 「AI 工具使用成本」看板认的那几家(2026-11-29 第三回合,维护者点名:Codex / Claude / Kimi)。 */
-export const DESK_COST_TOOLS = ['Codex', 'Claude', 'Kimi'] as const
+/**
+ * 小账本记账认的那几家(2026-11-29 第三回合,维护者点名:Codex / Claude / Kimi;
+ * 2026-11-30 第六回合加「其他」—— 支出可能花在三家之外的 AI 工具上)。
+ */
+export const DESK_COST_TOOLS = ['Codex', 'Claude', 'Kimi', '其他'] as const
 export type DeskCostTool = typeof DESK_COST_TOOLS[number]
 
-/** 一笔充值(手动记账)。`at` 是充值那一天(`YYYY-MM-DD`,电脑本机日期);金额按她记的原样,单位元。 */
+/** 一笔的种类(2026-11-30 第六回合「账户余额」):充值进池子、支出出池子。一个总钱袋,余额 = 累计充值 − 累计支出。 */
+export const DESK_COST_KINDS = ['topup', 'spend'] as const
+export type DeskCostKind = typeof DESK_COST_KINDS[number]
+
+/**
+ * 一笔记账(手动记)。`at` 是那一天(`YYYY-MM-DD`,电脑本机日期);金额按她记的原样,单位元,恒为正(进出看 `kind`)。
+ * 第三回合的老记录没有 `kind`,服务端读的时候一律补成充值(见 server/opsDesk.ts)—— 下发的每一笔都带 `kind`。
+ */
 export interface DeskCostRecord {
   id: string
+  kind: DeskCostKind
   tool: DeskCostTool
   amount: number
   at: string
   created_at: string
+}
+
+/**
+ * 余额汇总(2026-11-30 第六回合)。服务端按电脑本机月份算好下发,**手机直接显示它**,不自己再算一遍:
+ * 余额只在一处算(`src/deskBalance.ts`;电脑看板用的也是那三个函数)。
+ */
+export interface DeskSummary {
+  /** 累计充值 − 累计支出(花超了是负数,照实给)。 */
+  balance: number
+  /** 「本月」是哪个月(`YYYY-MM`,电脑本机)。 */
+  month: string
+  month_topup: number
+  month_spend: number
 }
 
 /**
@@ -8071,11 +8095,13 @@ export interface ActivityExternalView {
   stale: boolean
 }
 
-/** 小账本(`/state.desk`):周 / 月目标、充值记录(新的在前)、今日待办的手排顺序(事项 id)。 */
+/** 小账本(`/state.desk`):周 / 月目标、记账流水(新的在前)、今日待办的手排顺序(事项 id)、余额汇总。 */
 export interface DeskView {
   goals: { week: string, month: string }
   cost: readonly DeskCostRecord[]
   today_order: readonly string[]
+  /** 第六回合起服务端每次都给;第三回合的老服务端缺席(手机据此认出电脑上是旧版,不让记)。 */
+  summary?: DeskSummary
 }
 
 export interface TodayTodosView {

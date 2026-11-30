@@ -8,19 +8,26 @@
  *
  * 落盘规格同 notes.ts:原子写(tmp + rename)、容错读(写坏了按空的兜底,不抛)、写队列
  * (load → 改 → save 不排队会丢更新)。字段只有这三样,不预留别的位。
+ *
+ * **第六回合(2026-11-30)「账户余额」**:记账分「充值 / 支出」(`kind`),工具多一项「其他」;落盘 version 1 → 2。
+ * 迁移就是**读的时候补默认**:老记录没有 `kind` 一律按充值读;只读不写 —— 文件等下一次写(记一笔、删一笔、改目标、排顺序)
+ * 才按 version 2 落盘,每笔带上 `kind`。认不出的 `kind` 那一笔不读进来(不按充值硬算进余额)。
+ * `view()` 顺手给余额汇总(`summary`,电脑本机月份;算法在 src/deskBalance.ts,只此一处)。
  */
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { DeskCostRecord, DeskCostTool, DeskView } from '../protocol.ts'
-import { DESK_COST_TOOLS } from '../protocol.ts'
+import { deskSummaryOf } from '../deskBalance.ts'
+import type { DeskCostKind, DeskCostRecord, DeskCostTool, DeskView } from '../protocol.ts'
+import { DESK_COST_KINDS, DESK_COST_TOOLS } from '../protocol.ts'
+import { localDayOf } from '../todayTodos.ts'
 
 export function defaultDeskFile(home = process.env.HOME ?? ''): string {
   return `${home}/.dsh/workbench/ops-desk.json`
 }
 
 interface DeskFile {
-  version: 1
+  version: 2
   goals: { week: string, month: string }
   cost: DeskCostRecord[]
   today_order: string[]
@@ -31,15 +38,18 @@ const MAX_RECORDS = 2000
 const MAX_ORDER = 500
 
 function emptyDesk(): DeskFile {
-  return { version: 1, goals: { week: '', month: '' }, cost: [], today_order: [] }
+  return { version: 2, goals: { week: '', month: '' }, cost: [], today_order: [] }
 }
 
-function isRecord(raw: unknown): raw is DeskCostRecord {
-  if (raw === null || typeof raw !== 'object') return false
+/** 读一笔:认得出就给一笔带 `kind` 的(老记录没有 `kind` → 充值);认不出(含不认识的 `kind`)→ undefined。 */
+function recordOf(raw: unknown): DeskCostRecord | undefined {
+  if (raw === null || typeof raw !== 'object') return undefined
   const one = raw as Record<string, unknown>
-  return typeof one.id === 'string' && (DESK_COST_TOOLS as readonly unknown[]).includes(one.tool)
-    && typeof one.amount === 'number' && Number.isFinite(one.amount) && typeof one.at === 'string'
-    && typeof one.created_at === 'string'
+  const kind = one.kind === undefined ? 'topup' : one.kind
+  if (!(DESK_COST_KINDS as readonly unknown[]).includes(kind)) return undefined
+  if (typeof one.id !== 'string' || !(DESK_COST_TOOLS as readonly unknown[]).includes(one.tool)) return undefined
+  if (typeof one.amount !== 'number' || !Number.isFinite(one.amount) || typeof one.at !== 'string' || typeof one.created_at !== 'string') return undefined
+  return { id: one.id, kind: kind as DeskCostKind, tool: one.tool as DeskCostTool, amount: one.amount, at: one.at, created_at: one.created_at }
 }
 
 async function loadDesk(file: string): Promise<DeskFile> {
@@ -50,12 +60,12 @@ async function loadDesk(file: string): Promise<DeskFile> {
     const raw = JSON.parse(text) as Record<string, unknown>
     const goals = (raw.goals ?? {}) as Record<string, unknown>
     return {
-      version: 1,
+      version: 2,
       goals: {
         week: typeof goals.week === 'string' ? goals.week : '',
         month: typeof goals.month === 'string' ? goals.month : '',
       },
-      cost: Array.isArray(raw.cost) ? raw.cost.filter(isRecord) : [],
+      cost: Array.isArray(raw.cost) ? raw.cost.map(recordOf).filter((one): one is DeskCostRecord => one !== undefined) : [],
       today_order: Array.isArray(raw.today_order) ? raw.today_order.filter((one): one is string => typeof one === 'string') : [],
     }
   }
@@ -71,16 +81,20 @@ async function saveDesk(file: string, data: DeskFile): Promise<void> {
   await rename(tmp, file)
 }
 
-function viewOf(data: DeskFile): DeskView {
-  return { goals: { ...data.goals }, cost: [...data.cost], today_order: [...data.today_order] }
+/** `month` = 电脑本机的「本月」(`YYYY-MM`),余额汇总按它算。 */
+function viewOf(data: DeskFile, month: string): DeskView {
+  return { goals: { ...data.goals }, cost: [...data.cost], today_order: [...data.today_order], summary: deskSummaryOf(data.cost, month) }
 }
 
 export interface DeskService {
   view(): Promise<DeskView>
   /** 只给一样就只改那一样。 */
   setGoals(input: { week?: string, month?: string }): Promise<DeskView['goals']>
-  /** 新的一笔放在最前面。参数由路由先校验好(工具认得出、金额是正数、日期像 YYYY-MM-DD)。 */
-  addCost(input: { tool: DeskCostTool, amount: number, at: string }): Promise<DeskCostRecord>
+  /**
+   * 新的一笔放在最前面。参数由路由先校验好(类型 / 工具认得出、金额是正数、日期像 YYYY-MM-DD)。
+   * 不给 `kind` = 充值(第三回合的老调用方只记充值)。
+   */
+  addCost(input: { kind?: DeskCostKind, tool: DeskCostTool, amount: number, at: string }): Promise<DeskCostRecord>
   removeCost(id: string): Promise<boolean>
   /** 整组替换(拖完那一刻的顺序),去重。 */
   setTodayOrder(ids: readonly string[]): Promise<readonly string[]>
@@ -99,7 +113,7 @@ export function createDeskService(opts: { file: string, newId?: () => string, no
   return {
     async view() {
       await writeQueue
-      return viewOf(await loadDesk(opts.file))
+      return viewOf(await loadDesk(opts.file), localDayOf(now()).slice(0, 7))
     },
     setGoals(input) {
       return enqueueWrite(async () => {
@@ -113,7 +127,7 @@ export function createDeskService(opts: { file: string, newId?: () => string, no
     addCost(input) {
       return enqueueWrite(async () => {
         const data = await loadDesk(opts.file)
-        const record: DeskCostRecord = { id: newId(), tool: input.tool, amount: input.amount, at: input.at, created_at: now().toISOString() }
+        const record: DeskCostRecord = { id: newId(), kind: input.kind ?? 'topup', tool: input.tool, amount: input.amount, at: input.at, created_at: now().toISOString() }
         data.cost = [record, ...data.cost].slice(0, MAX_RECORDS)
         await saveDesk(opts.file, data)
         return record

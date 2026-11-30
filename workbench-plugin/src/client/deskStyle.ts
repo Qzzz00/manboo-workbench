@@ -1,10 +1,11 @@
 /**
- * 「今日待办 · 目标」与「AI 工具使用成本」两格的样式(2026-11-29 自媒体布局第三回合)。
+ * 「今日待办 · 目标」与「账户余额」两格的样式(2026-11-29 自媒体布局第三回合;「账户余额」原叫「AI 工具使用成本」,
+ * 2026-11-30 第六回合改成余额大数字 + 流水,金字塔与横条图删掉)。
  *
  * 独占 `ben-wb__agenda*` 与 `ben-wb__aicost*` 两个前缀、单独一个文件(理由同 pipelineStyle.ts)。
  * 照做产品:只读 Mono 令牌;悬停只换底色 .12s;按钮 / 输入框用本体 `wb-ui-*`(组件里),这里只管排布。
  * 「没办成」那几句照做产品 monoStyle 外层那一组(左 2px 语义红线、soft 底、语义红字)。
- * 金字塔是她点名要的立体图(3D 变形只用在那一处,不自己转、没有光效);做产品模板不会出现这两格。
+ * 支出徽标与花超了的余额用那一个语义红(配色照旧黑白红,不引新色);做产品模板不会出现这两格。
  */
 export const DESK_STYLE = `
 .ben-wb__agenda { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -42,31 +43,33 @@ export const DESK_STYLE = `
   color: var(--dsw-alias-state-error-primary); font-size: var(--wb-t3);
 }
 
-.ben-wb__aicost { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-.ben-wb__aicost-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
-.ben-wb__aicost-viz { min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-.ben-wb__aicost-empty { margin: 0; font-size: var(--wb-t3); color: var(--wb-sub); }
-.ben-wb__aicost-stage {
-  flex: 0 0 auto; height: 150px; display: grid; place-items: center; perspective: 640px;
-  border-radius: var(--wb-r-field); cursor: grab; touch-action: none; user-select: none;
+.ben-wb__aicost { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.ben-wb__aicost-head { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
+.ben-wb__aicost-balance, .ben-wb__aicost-month { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ben-wb__aicost-k { font-size: var(--wb-t4); color: var(--wb-sub); }
+.ben-wb__aicost-big {
+  font-size: calc(var(--wb-t1) * 2.4); line-height: 1.1; font-weight: 600; color: var(--wb-ink);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
-.ben-wb__aicost-stage:active { cursor: grabbing; }
-.ben-wb__aicost-stage:focus-visible { outline: 2px solid var(--wb-ink); outline-offset: 2px; }
-.ben-wb__aicost-pyramid { position: relative; transform-style: preserve-3d; }
-.ben-wb__aicost-face { position: absolute; left: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); backface-visibility: hidden; }
-.ben-wb__aicost-legend, .ben-wb__aicost-records { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.ben-wb__aicost-legend li, .ben-wb__aicost-records li { display: flex; align-items: center; gap: 8px; font-size: var(--wb-t3); color: var(--wb-ink); }
-.ben-wb__aicost-swatch { flex: none; width: 8px; height: 8px; border-radius: 2px; }
-.ben-wb__aicost-tool { flex: none; min-width: 48px; }
-.ben-wb__aicost-bar { flex: 1 1 auto; height: 6px; border-radius: 99px; background: var(--wb-soft); overflow: hidden; }
-.ben-wb__aicost-bar i { display: block; height: 100%; border-radius: inherit; }
-.ben-wb__aicost-num { margin-left: auto; font-variant-numeric: tabular-nums; }
-.ben-wb__aicost-pct { flex: none; min-width: 36px; text-align: right; color: var(--wb-faint); font-variant-numeric: tabular-nums; }
-.ben-wb__aicost-sum { padding-top: 4px; border-top: var(--wb-hair) solid var(--wb-line); font-weight: 600; }
-.ben-wb__aicost-ledger { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-.ben-wb__aicost-form { display: flex; flex-wrap: wrap; gap: 6px; }
+.ben-wb__aicost-big[data-negative="true"] { color: var(--dsw-alias-state-error-primary); }
+.ben-wb__aicost-months { display: flex; gap: 16px; }
+.ben-wb__aicost-mnum { font-size: var(--wb-t2); color: var(--wb-ink); font-variant-numeric: tabular-nums; }
+.ben-wb__aicost-empty { margin: 0; font-size: var(--wb-t3); color: var(--wb-sub); }
+.ben-wb__aicost-form { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
 .ben-wb .ben-wb__aicost-form .wb-ui-field { width: auto; flex: 1 1 90px; }
+.ben-wb__aicost-records {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.ben-wb__aicost-records li { display: flex; align-items: center; gap: 8px; font-size: var(--wb-t3); color: var(--wb-ink); }
 .ben-wb__aicost-date { flex: none; color: var(--wb-sub); font-variant-numeric: tabular-nums; }
+.ben-wb__aicost-badge {
+  flex: none; padding: 0 5px; border: var(--wb-hair) solid var(--wb-line); border-radius: var(--wb-r-chip);
+  font-size: var(--wb-t5); line-height: 1.6; color: var(--wb-sub);
+}
+.ben-wb__aicost-badge[data-kind="spend"] { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }
+.ben-wb__aicost-tool { flex: none; min-width: 48px; }
+.ben-wb__aicost-num { margin-left: auto; font-variant-numeric: tabular-nums; }
 .ben-wb .ben-wb__aicost-del {
   flex: none; padding: 0 6px; border: 0; border-radius: var(--wb-r-chip); background: transparent;
   color: var(--wb-faint); cursor: pointer; transition: background-color .12s ease;

@@ -149,11 +149,14 @@ const { FilesModule: LegacyFilesModule } = host.builtin
                                 h("option",{value:"__new"},"＋新分区…")))
                         :h("button",{type:"button",className:"cf-copy","aria-label":`复制 ${it.title??it.url}`,onClick:()=>copyLink(it)},"复制"),
                         manage?h("button",{key:"del",type:"button",className:"cf-copy",onClick:()=>removeLink(it)},"删"):null);
+            /* 2026-11-30 分区收纳:默认全收起,点分区行才展开看链接(行上带条数);管理态强制全展开,不然没法跨区拖。 */
+            const [openZones,setOpenZones]=useState(()=>new Set());
+            function toggleZone(zone){const next=new Set(openZones);if(next.has(zone))next.delete(zone);else next.add(zone);setOpenZones(next)}
             const linksView=()=>{
                 const groups=new Map();
                 if(links&&!links.loading&&!links.error)for(const it of links.items){const z=typeof it.zone==="string"&&it.zone!==""?it.zone:"未分类";if(!groups.has(z))groups.set(z,[]);groups.get(z).push(it)}
                 const rows=[];
-                for(const [zone,arr] of groups){if(groups.size>1)rows.push(h("div",{className:"cf-zone",key:`z-${zone}`,...(manage?{onDragOver:e=>e.preventDefault(),onDrop:e=>{e.preventDefault();const hash=e.dataTransfer.getData("text/plain");if(hash!=="")dropToZone(zone,hash)}}:{})},zone));for(const it of arr)rows.push(linkRow(it))}
+                for(const [zone,arr] of groups){if(groups.size>1){const isOpen=manage||openZones.has(zone);rows.push(h("div",{className:`cf-zone${isOpen?" open":""}`,key:`z-${zone}`,role:manage?undefined:"button",tabIndex:manage?undefined:0,"aria-expanded":isOpen,...(manage?{onDragOver:e=>e.preventDefault(),onDrop:e=>{e.preventDefault();const hash=e.dataTransfer.getData("text/plain");if(hash!=="")dropToZone(zone,hash)}}:{onClick:()=>toggleZone(zone),onKeyDown:e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggleZone(zone)}}})},h("span",{className:"cf-zone-caret","aria-hidden":true},isOpen?"▾":"▸"),h("span",{className:"cf-zone-name"},zone),h("span",{className:"cf-zone-count"},`${arr.length} 条`)));if(!isOpen)continue}for(const it of arr)rows.push(linkRow(it))}
                 return h("div",{className:"cf-browse"},
                 links&&links.items&&links.items.length>0&&h("div",{className:"cf-links-bar"},h("button",{type:"button",onClick:()=>{setManage(!manage);setNewZoneFor("")}},manage?"完成":"管理")),
                 feedback&&h("div",{className:"cf-status",role:"status","aria-live":"polite"},feedback),
@@ -185,13 +188,15 @@ const { FilesModule: LegacyFilesModule } = host.builtin
             const activate=f=>f.kind==="dir"?browse(f.path,f.name):openFile(f);
             const entries=[...Object.entries(assetDirs??{}).map(([name,path])=>({name,path,kind:"dir"})),...Object.entries(assetFiles??{}).map(([name,path])=>({name,path,kind:"file"}))];
             /* 2026-11-30 账号树:素材库从七类平铺收成 `素材/<账号>/<分类>/`(脚本 / 图片素材 / 视频素材)。
-               路径长成 `…/素材/<账号>/<分类>` 的进树(按账号分组、点账号展开三类、类上标文件数);
-               其余(账号、选题,以及旧布局那几颗平的)照旧平铺 —— 旧布局换过来之前这一格不能空。 */
+               路径长成 `…/素材/<账号>/<分类>` 的进树(按账号分组、点账号展开三类、类上标文件数)。
+               2026-12-01(维护者):「账号」「选题」两颗从这格拿掉 —— 它们不是素材,
+               各有自己的格(项目时间带 / 选题池)。平铺兜底只留素材根之下的(旧布局那几颗平的),
+               旧布局没换过来之前这一格照样不空。 */
             const treeGroups=[];const flatEntries=[];
             for(const f of entries){
                 const m=f.kind==="dir"?f.path.match(/\/素材\/([^/]+)\/([^/]+)$/):null;
                 if(m){let g=treeGroups.find(g=>g.account===m[1]);if(!g){g={account:m[1],cats:[]};treeGroups.push(g)}g.cats.push({name:m[2],path:f.path})}
-                else flatEntries.push(f)}
+                else if(f.path.includes("/素材/"))flatEntries.push(f)}
             const TREE_KEY="ben-wb:files-tree-account";
             const [openAccount,setOpenAccount]=useState(()=>{try{return window.localStorage?.getItem(TREE_KEY)||null}catch{return null}});
             const [counts,setCounts]=useState({});

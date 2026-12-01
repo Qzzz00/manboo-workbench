@@ -763,7 +763,8 @@ describe('⑥ 素材管理:七个固定子文件夹', () => {
   /*
    * 2026-11-30 账号树(维护者拍板,素材库收成 `素材/<账号>/<分类>/`):
    * 路径带「素材/<账号>/<分类>」两段的进树 —— 账号一行、点开出三类分支、分支上标文件数;
-   * 账号、选题(单层)照旧平铺。点分类进格内浏览,标题带账号名。
+   * 「账号」「选题」两颗不进这一格(2026-12-01 维护者:它们不是素材,各有自己的格)。
+   * 点分类进格内浏览,标题带账号名。
    */
   it('账号树:三个账号各一棵树,点开出三类,点类进那一格', async () => {
     // 前面那几条把「打开着的文件夹 / 展开着的账号」记进了 localStorage(组件本来就记),
@@ -797,8 +798,9 @@ describe('⑥ 素材管理:七个固定子文件夹', () => {
     act(() => { screen.getByRole('button', { name: '展开一地金毛' }).click() })
     await waitFor(() => expect(screen.getByRole('button', { name: '打开一地金毛的脚本' })).toBeTruthy())
     await waitFor(() => expect(calls.filter(c => c.url.endsWith('/files/list'))).toHaveLength(3))
-    // 账号、选题两棵单层的照旧平铺,不进树
-    expect(screen.getByRole('button', { name: '打开账号' })).toBeTruthy()
+    // 「账号」「选题」不在这一格(2026-12-01 维护者拍板:它们不是素材)
+    expect(screen.queryByRole('button', { name: '打开账号' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '打开选题' })).toBeNull()
     // 点「脚本」→ 格内列出那一类的目录(不弹 Finder),标题把账号带上
     act(() => { screen.getByRole('button', { name: '打开一地金毛的脚本' }).click() })
     await waitFor(() => expect(calls.filter(c => c.url.endsWith('/files/list'))).toHaveLength(4))

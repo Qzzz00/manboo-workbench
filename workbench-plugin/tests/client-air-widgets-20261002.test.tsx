@@ -143,7 +143,11 @@ function paintFiles(options: { fetchImpl: typeof fetch, inbox?: WidgetInboxView 
       onSwitchView={() => {}}
       inbox={options.inbox}
       projects={[]}
-      assetDirs={{ 脚本: '/Users/example/运营/脚本', 封面: '/Users/example/运营/封面' }}
+      assetDirs={{
+        '一地金毛/脚本': '/Users/example/运营/素材/一地金毛/脚本',
+        '一地金毛/图片素材': '/Users/example/运营/素材/一地金毛/图片素材',
+        '一地金毛/视频素材': '/Users/example/运营/素材/一地金毛/视频素材',
+      }}
       assetFiles={{ 收藏网址: '/Users/example/运营/收藏网址.md' }}
     />,
   )
@@ -339,57 +343,70 @@ describe('素材管理:分类入口点完有回话,待整理文件能搜', () =>
   /*
    * 2026-11-29 自媒体布局第三回合「素材管理格内打开」:点素材入口不再弹 Finder(它占窗口槽、跟槽里的应用打架),
    * 文件夹内容在这一格里展开 —— 文件名单、双击打开、能复制、能拖进窗口槽的应用;打开着的文件夹点别的应用不退回。
+   * 2026-12-01 起分类入口是账号树:先点账号一行展开,再点三类分支(脚本 / 图片素材 / 视频素材)进格内浏览;
+   * 点账号那一拍会替每类数一次文件数(/files/list),所以调用序列里会有这几条,断言路径时按「含那条确切路径」说。
    */
-  // 打开着的文件夹记在 localStorage(这套环境若有的话):每条用例收尾清掉,免得串到下一条。
-  afterEach(() => { try { window.localStorage?.removeItem('ben-wb:files-open') } catch { /* 没有就算了 */ } })
+  // 打开着的文件夹与展开着的账号都记在 localStorage(这套环境若有的话):每条用例收尾清掉,免得串到下一条。
+  afterEach(() => {
+    try { window.localStorage?.removeItem('ben-wb:files-open') } catch { /* 没有就算了 */ }
+    try { window.localStorage?.removeItem('ben-wb:files-tree-account') } catch { /* 没有就算了 */ }
+  })
 
+  const SCRIPT_DIR = '/Users/example/运营/素材/一地金毛/脚本'
   const LISTING = {
     ok: true,
     truncated: false,
     entries: [
-      { name: '第三期', path: '/Users/example/运营/脚本/第三期', kind: 'dir' },
-      { name: '口播稿.md', path: '/Users/example/运营/脚本/口播稿.md', kind: 'file' },
+      { name: '第三期', path: `${SCRIPT_DIR}/第三期`, kind: 'dir' },
+      { name: '口播稿.md', path: `${SCRIPT_DIR}/口播稿.md`, kind: 'file' },
     ],
+  }
+
+  /** 账号树进「一地金毛 · 脚本」那一格:点账号展开,再点脚本分支。 */
+  function openScriptBranch() {
+    act(() => { screen.getByRole('button', { name: '展开一地金毛' }).click() })
+    act(() => { screen.getByRole('button', { name: '打开一地金毛的脚本' }).click() })
   }
 
   it('★ 点一个素材文件夹:在这一格里列出来(POST /files/list 带那一条确切路径),不弹 Finder', async () => {
     const { impl, calls } = fakeFetch({ body: LISTING })
     paintFiles({ fetchImpl: impl })
-    act(() => { screen.getByRole('button', { name: '打开脚本' }).click() })
-    const list = await screen.findByRole('list', { name: '脚本 里的文件' })
+    openScriptBranch()
+    const list = await screen.findByRole('list', { name: '一地金毛 · 脚本 里的文件' })
     expect(within(list).getByRole('button', { name: '口播稿.md' })).toBeInTheDocument()
     expect(within(list).getByRole('button', { name: '第三期' })).toBeInTheDocument()
-    expect(calls).toEqual([{ url: 'http://127.0.0.1:8791/files/list', body: { path: '/Users/example/运营/脚本' } }])
+    expect(calls.some(call => call.url === 'http://127.0.0.1:8791/files/list'
+      && (call.body as { path?: string }).path === SCRIPT_DIR)).toBe(true)
     expect(calls.some(call => call.url.endsWith('/files/reveal'))).toBe(false)
   })
 
   it('★ 列不出来:把服务端那句原话贴出来,还能退回素材入口', async () => {
     const { impl } = fakeFetch({ fail: true, body: { error: '这个路径不在已授权的项目目录之内' } })
     paintFiles({ fetchImpl: impl })
-    act(() => { screen.getByRole('button', { name: '打开封面' }).click() })
+    openScriptBranch()
     expect(await screen.findByText('打不开这个文件夹：这个路径不在已授权的项目目录之内')).toBeInTheDocument()
     act(() => { screen.getByRole('button', { name: '← 素材入口' }).click() })
-    expect(screen.getByRole('button', { name: '打开脚本' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开一地金毛' })).toBeInTheDocument()
   })
 
   it('★ 双击文件 = 用默认应用打开(/files/open);双击文件夹 = 往里走一层', async () => {
     const { impl, calls } = fakeFetch({ body: LISTING })
     paintFiles({ fetchImpl: impl })
-    act(() => { screen.getByRole('button', { name: '打开脚本' }).click() })
-    const list = await screen.findByRole('list', { name: '脚本 里的文件' })
+    openScriptBranch()
+    const list = await screen.findByRole('list', { name: '一地金毛 · 脚本 里的文件' })
     fireEvent.doubleClick(within(list).getByRole('button', { name: '口播稿.md' }))
     await waitFor(() => expect(calls.some(call => call.url.endsWith('/files/open'))).toBe(true))
-    expect(calls.find(call => call.url.endsWith('/files/open'))?.body).toEqual({ path: '/Users/example/运营/脚本/口播稿.md' })
+    expect(calls.find(call => call.url.endsWith('/files/open'))?.body).toEqual({ path: `${SCRIPT_DIR}/口播稿.md` })
     fireEvent.doubleClick(within(list).getByRole('button', { name: '第三期' }))
-    await waitFor(() => expect(calls.filter(call => call.url.endsWith('/files/list')).map(call => (call.body as { path: string }).path))
-      .toEqual(['/Users/example/运营/脚本', '/Users/example/运营/脚本/第三期']))
+    await waitFor(() => expect(calls.filter(call => call.url.endsWith('/files/list')).map(call => (call.body as { path: string }).path).slice(-2))
+      .toEqual([SCRIPT_DIR, `${SCRIPT_DIR}/第三期`]))
   })
 
   it('★ 「复制」把文件放进剪贴板(/files/copy),说一句去槽里粘贴', async () => {
     const { impl, calls } = fakeFetch({ body: LISTING })
     paintFiles({ fetchImpl: impl })
-    act(() => { screen.getByRole('button', { name: '打开脚本' }).click() })
-    await screen.findByRole('list', { name: '脚本 里的文件' })
+    openScriptBranch()
+    await screen.findByRole('list', { name: '一地金毛 · 脚本 里的文件' })
     act(() => { screen.getByRole('button', { name: '复制 口播稿.md' }).click() })
     await waitFor(() => expect(calls.some(call => call.url.endsWith('/files/copy'))).toBe(true))
     expect(await screen.findByText(/已复制「口播稿.md」/)).toBeInTheDocument()
@@ -398,14 +415,14 @@ describe('素材管理:分类入口点完有回话,待整理文件能搜', () =>
   it('★ 文件那一行拖得动:拖出去的是 file:// 地址与路径(窗口槽里的应用接得住)', async () => {
     const { impl } = fakeFetch({ body: LISTING })
     paintFiles({ fetchImpl: impl })
-    act(() => { screen.getByRole('button', { name: '打开脚本' }).click() })
-    const list = await screen.findByRole('list', { name: '脚本 里的文件' })
+    openScriptBranch()
+    const list = await screen.findByRole('list', { name: '一地金毛 · 脚本 里的文件' })
     const row = within(list).getByRole('button', { name: '口播稿.md' }).closest('.cf-file') as HTMLElement
     expect(row).toHaveAttribute('draggable', 'true')
     const data = new Map<string, string>()
     fireEvent.dragStart(row, { dataTransfer: { setData: (type: string, value: string) => data.set(type, value), effectAllowed: '' } })
-    expect(data.get('text/uri-list')).toBe(`file://${encodeURI('/Users/example/运营/脚本/口播稿.md')}`)
-    expect(data.get('text/plain')).toBe('/Users/example/运营/脚本/口播稿.md')
+    expect(data.get('text/uri-list')).toBe(`file://${encodeURI(`${SCRIPT_DIR}/口播稿.md`)}`)
+    expect(data.get('text/plain')).toBe(`${SCRIPT_DIR}/口播稿.md`)
   })
 
   it('★ 打开着的文件夹常驻:这一格重画(点别的应用、切中间大区)回来还在', async () => {
@@ -418,11 +435,11 @@ describe('素材管理:分类入口点完有回话,待整理文件能搜', () =>
     try {
       const { impl } = fakeFetch({ body: LISTING })
       const first = paintFiles({ fetchImpl: impl })
-      act(() => { screen.getByRole('button', { name: '打开脚本' }).click() })
-      await screen.findByRole('list', { name: '脚本 里的文件' })
+      openScriptBranch()
+      await screen.findByRole('list', { name: '一地金毛 · 脚本 里的文件' })
       first.unmount()
       paintFiles({ fetchImpl: impl })
-      expect(await screen.findByRole('list', { name: '脚本 里的文件' })).toBeInTheDocument()
+      expect(await screen.findByRole('list', { name: '一地金毛 · 脚本 里的文件' })).toBeInTheDocument()
     }
     finally {
       if (real === undefined) delete (window as { localStorage?: unknown }).localStorage
@@ -457,7 +474,8 @@ describe('素材管理:分类入口点完有回话,待整理文件能搜', () =>
     expect(calls[0]?.body).toEqual({ path: '/Users/example/Downloads/素材1.mp4' })
     // 这一格发出去的路径,只能是它自己画出来的那几条之一。
     const painted = [
-      '/Users/example/运营/脚本', '/Users/example/运营/封面', '/Users/example/运营/收藏网址.md',
+      '/Users/example/运营/素材/一地金毛/脚本', '/Users/example/运营/素材/一地金毛/图片素材',
+      '/Users/example/运营/素材/一地金毛/视频素材', '/Users/example/运营/收藏网址.md',
       '/Users/example/Downloads/素材1.mp4',
     ]
     for (const call of calls) expect(painted).toContain((call.body as { path: string }).path)

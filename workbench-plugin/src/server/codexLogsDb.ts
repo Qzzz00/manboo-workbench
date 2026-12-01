@@ -7,8 +7,10 @@
  * `codex_core::stream_events_utils` 这类干活信号)。
  *
  * - **只读 `ts` / `level` / `target` 三列**,`feedback_log_body` 一个字不碰,也不 `SELECT *`;只读打开(同 codexHistoryDb)。
- * - 从表尾往前取最近几千行(按 rowid,不扫全表),近 5 分钟里有干活类 target 的行 → 在干活,`since` = 这一段最早那一行;
- *   只有配置加载、feedback 标签之类的背景噪音(哪怕挂在 codex_core 下),或干脆没有新行 → `working: false`,这一路不下判断。
+ * - 从表尾往前取最近几千行(按 rowid,不扫全表),近 5 分钟里**真实回合才有的信号**(回合流转 / 工具 / 流式输出,
+ *   见 WORK_TARGET)达到 {@link CODEX_LOGS_WORK_MIN_ROWS} 条 → 在干活,`since` = 这一段最早那一行;
+ *   只有传输 / 保活 / 重试与配置加载、feedback 标签之类的背景噪音(哪怕挂在 codex_core 下),或干脆没有新行
+ *   → `working: false`,这一路不下判断。
  * - 库不在 / 打不开 / 没有 logs 表 → 缺席(`ok: false`),不抛,不影响另两路。
  * - 显示名不从日志里拼:拿得到标题才给 —— state 总表(`state_<N>.sqlite` 的 `threads`)里 5 分钟内动过的那条线程,
  *   只取标题与 cwd(第五回合同一档「标题级元数据」),首句不读;拿不到就由调用方写「在干活」。
@@ -27,7 +29,16 @@ export const CODEX_LOGS_WORKING_TEXT = '在干活'
 
 const LOGS_DB = /^logs_(\d+)\.sqlite$/
 const STATE_DB = /^state_(\d+)\.sqlite$/
-const WORK_TARGET = /^(codex_app_server|codex_core)(::|$)/
+/**
+ * 干活信号只认**真实回合才有**的那几类(2026-12-01 真机修补):
+ * ChatGPT 内嵌 Codex 空闲时也在持续写传输 / 保活 / 重试行(`outgoing_message`、`message_processor`、
+ * `session::handlers`、`mcp_refresh`、`responses_retry` 等),第五回合把 `codex_app_server` / `codex_core`
+ * 开头的行全算干活,于是 logs 一路永远 working,「在跑」整晚挂住。真实回合独有的信号是回合流转、工具执行、
+ * 流式输出那几类(一分钟几十上百条);空闲段偶尔残留一两条,由 {@link CODEX_LOGS_WORK_MIN_ROWS} 的门槛兜住。
+ */
+const WORK_TARGET = /^(?:codex_core::(?:tools::|stream_events_utils$|session::turn$|history_item_count$|shell_snapshot$|tasks$)|codex_app_server::request_processors::thread_processor$)/
+/** 窗口内强信号至少几条才算在干活(空闲段残留的一两条不掀浪)。 */
+export const CODEX_LOGS_WORK_MIN_ROWS = 3
 /** 背景噪音:配置加载、feedback 标签之类(哪怕挂在 codex_core 下也不算干活)。 */
 const NOISE_TARGET = /config|feedback/i
 
@@ -79,14 +90,17 @@ export function readCodexLogs(input: { codexHome: string, nowMs: number, windowM
     const cols = columnsOf(db, 'logs')
     if (!cols.has('ts') || !cols.has('target')) return { ok: false, reason: 'schema' }
     const rows = db.prepare(`SELECT ts, ${cols.has('level') ? 'level, ' : ''}target FROM logs ORDER BY rowid DESC LIMIT ${CODEX_LOGS_TAIL_ROWS}`).all() as Array<Record<string, unknown>>
+    let count = 0
     let since: number | undefined
     for (const row of rows) {
       const ts = Number(row.ts)
       if (!Number.isFinite(ts) || ts < sinceSec) continue
       if (typeof row.target !== 'string' || !isCodexWorkTarget(row.target)) continue
+      count += 1
       since = since === undefined ? ts : Math.min(since, ts)
     }
-    if (since === undefined) return { ok: true, working: false }
+    // 强信号少于门槛:空闲段偶尔残留一两条回合收尾的行,不算在干活(2026-12-01 真机)。
+    if (since === undefined || count < CODEX_LOGS_WORK_MIN_ROWS) return { ok: true, working: false }
     return { ok: true, working: true, since, ...freshThread(input.codexHome, sinceSec) }
   }
   catch {

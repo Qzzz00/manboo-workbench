@@ -5,8 +5,8 @@
  * 内嵌版不写 `~/.codex/sessions/rollout-*.jsonl`,也不写 `thread_history_<N>.sqlite`(那两样是 codex CLI 的痕迹,停在 11-29),
  * 它的活动落在 `~/.codex/logs_<N>.sqlite` 的 logs 表(`ts` Unix 秒、`ts_nanos` 小数部分)。给 Codex 那一路加第三个信号源,三路取并集:
  *
- * - 近 5 分钟内有干活类 target(`codex_app_server::*`、`codex_core::*`)的行 → 在干活;
- * - 只有背景噪音(配置加载、feedback 标签之类,哪怕挂在 codex_core 下)或干脆没有新行 → 这一路不下判断(在跑过的那条收成做完);
+ * - 近 5 分钟内真实回合才有的信号(回合流转 / 工具 / 流式输出)达到门槛 → 在干活;
+ * - 只有背景噪音(传输 / 保活、配置加载、feedback 标签之类,哪怕挂在 codex_core 下)或干脆没有新行 → 这一路不下判断(在跑过的那条收成做完);
  * - 库不在 / 没有 logs 表 → 这一路缺席,不报错、不影响另两路;
  * - **只读 ts / level / target 三列**,`feedback_log_body` 一个字不碰;显示名不从日志里拼:拿得到标题(state 总表最近那条线程)
  *   才给标题,拿不到就写「在干活」。
@@ -55,9 +55,9 @@ function stateDb(dir: string, rows: { id: string, title: string, cwd?: string, u
 }
 
 const WORK = [
-  { atMs: NOW - 4 * MIN, target: 'codex_app_server::message_processor' },
+  { atMs: NOW - 4 * MIN, target: 'codex_core::session::turn', level: 'TRACE' },
   { atMs: NOW - 3 * MIN, target: 'codex_core::stream_events_utils' },
-  { atMs: NOW - 1 * MIN, target: 'codex_core::stream_events_utils' },
+  { atMs: NOW - 1 * MIN, target: 'codex_core::tools::parallel' },
 ]
 const NOISE = [
   { atMs: NOW - 2 * MIN, target: 'codex_core::config::loader' },
@@ -65,12 +65,15 @@ const NOISE = [
 ]
 
 describe('干活类 target(纯函数)', () => {
-  it('★ app_server / core 算干活;配置加载、feedback 标签之类是噪音(挂在 codex_core 下也不算);别家的不算', () => {
-    expect(isCodexWorkTarget('codex_app_server::message_processor')).toBe(true)
+  it('★ 只认真实回合的信号;配置加载、feedback、传输 / 保活之类是噪音(挂在 codex_core 下也不算);别家的不算', () => {
     expect(isCodexWorkTarget('codex_core::stream_events_utils')).toBe(true)
-    expect(isCodexWorkTarget('codex_core')).toBe(true)
+    expect(isCodexWorkTarget('codex_core::tools::parallel')).toBe(true)
+    expect(isCodexWorkTarget('codex_core::session::turn')).toBe(true)
+    expect(isCodexWorkTarget('codex_app_server::request_processors::thread_processor')).toBe(true)
     expect(isCodexWorkTarget('codex_core::config::loader')).toBe(false)
     expect(isCodexWorkTarget('codex_core::config_loader')).toBe(false)
+    expect(isCodexWorkTarget('codex_core')).toBe(false)
+    expect(isCodexWorkTarget('codex_app_server::outgoing_message')).toBe(false)
     expect(isCodexWorkTarget('codex_feedback::feedback_tags')).toBe(false)
     expect(isCodexWorkTarget('hyper::client')).toBe(false)
     expect(isCodexWorkTarget('codex_corex::x')).toBe(false)

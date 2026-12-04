@@ -708,6 +708,57 @@ describe('own 档自己接的端点(2026-10-23)', () => {
 })
 
 describe('「试一下」(2026-10-23,卡「事务官换Key」)', () => {
+  it.each(['deepseek-v4-flash', 'custom-model'])('探测 %s 时仅给 DeepSeek 关闭思考', async (model) => {
+    const box = await sandbox({ settings: SETTINGS })
+    await saveCredential(box.credentialFile, 'deepseek', 'test-key')
+    let request: Record<string, unknown> = {}
+    const service = serviceWith(async (_url, init) => {
+      request = JSON.parse(String(init?.body))
+      return Response.json({ choices: [{ message: { content: '在。' } }] })
+    }, box)
+    await service.update({ mode: 'own', own_model: model })
+    expect((await service.try()).ok).toBe(true)
+    expect(request.max_tokens).toBe(128)
+    expect(request.thinking).toEqual(model.startsWith('deepseek-') ? { type: 'disabled' } : undefined)
+  })
+
+  it.each(['length', 'stop'])('空正文（%s）不推断模型名错误，也不把思考内容算成功', async (finish_reason) => {
+    const box = await sandbox({ settings: SETTINGS })
+    await saveCredential(box.credentialFile, 'deepseek', 'test-key')
+    const service = serviceWith(async () => Response.json({
+      choices: [{ finish_reason, message: { content: '', reasoning_content: 'thinking' } }],
+    }), box)
+    await service.update({ mode: 'own' })
+    const result = await service.try()
+    expect(result.ok).toBe(false)
+    expect(result.message).not.toContain('模型名')
+    expect(result.message).toContain(finish_reason === 'length' ? '长度上限' : '空内容')
+    expect(result.message).toContain('请重试')
+  })
+
+  it.each([
+    [401, '密钥'], [402, '余额'], [403, '权限'], [404, '地址'],
+    [429, '稍后重试'], [500, '稍后重试'], [400, '请求参数'],
+  ])('HTTP %s 给出对应下一步，不回显上游原文', async (status, hint) => {
+    const box = await sandbox({ settings: SETTINGS })
+    await saveCredential(box.credentialFile, 'deepseek', 'test-key')
+    const service = serviceWith(async () => Response.json({ error: { message: 'private upstream text' } }, { status: Number(status) }), box)
+    await service.update({ mode: 'own' })
+    const result = await service.try()
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain(String(status))
+    expect(result.message).toContain(String(hint))
+    expect(result.message).not.toContain('private upstream text')
+  })
+
+  it('超时与网络失败分开，给出可操作建议', async () => {
+    const box = await sandbox({ settings: SETTINGS })
+    await saveCredential(box.credentialFile, 'deepseek', 'test-key')
+    const service = serviceWith(async () => { throw new DOMException('private detail', 'TimeoutError') }, box)
+    await service.update({ mode: 'own' })
+    expect(await service.try()).toMatchObject({ ok: false, message: expect.stringContaining('超时') })
+  })
+
   function serviceWith(fetchImpl: typeof fetch, box: Awaited<ReturnType<typeof sandbox>>) {
     return createModelService({
       modelFile: box.modelFile, credentialFile: box.credentialFile, dshHome: box.dshHome,
@@ -729,7 +780,7 @@ describe('「试一下」(2026-10-23,卡「事务官换Key」)', () => {
     })
     const result = await service.try()
     expect(result.ok).toBe(true)
-    expect(result.message).toContain('在,说。')
+    expect(result.message).toContain('连接已验证')
   })
 
   it('没填 Key:不发包,一句人话', async () => {
@@ -1182,4 +1233,25 @@ it('受控会话切换失败不保存 B，成功重试解除发送阻止', async
   fail = false
   expect((await service.update({ mode: 'own', own_model: 'qa-brain-b' })).ok).toBe(true)
   expect(await service.target()).toMatchObject({ provider: 'deepseek-official', model: 'qa-brain-b' })
+})
+
+describe('工作台已保存的官方密钥同步到实际对话', () => {
+  it('默认官方模型在首次会话前同步，换钥后再次读取，不向调用方返回凭据', async () => {
+    const box = await sandbox({ settings: SETTINGS, relay: null })
+    const creds = fakeDshCredentials()
+    await saveCredential(box.credentialFile, 'deepseek', 'test-first')
+    const service = createModelService({ modelFile: box.modelFile, credentialFile: box.credentialFile, dshHome: box.dshHome, dshCredentials: () => creds.store })
+    expect(await service.target()).toMatchObject({ provider: 'deepseek-official' })
+    expect(creds.saved.get('DEEPSEEK_API_KEY')).toBe('test-first')
+    await saveCredential(box.credentialFile, 'deepseek', 'test-second')
+    expect(JSON.stringify(await service.target())).not.toContain('test-second')
+    expect(creds.saved.get('DEEPSEEK_API_KEY')).toBe('test-second')
+  })
+  it('凭据同步失败时不允许声称目标已经可用', async () => {
+    const box = await sandbox({ settings: SETTINGS, relay: null })
+    const creds = fakeDshCredentials({ setFails: true })
+    await saveCredential(box.credentialFile, 'deepseek', 'test-only')
+    const service = createModelService({ modelFile: box.modelFile, credentialFile: box.credentialFile, dshHome: box.dshHome, dshCredentials: () => creds.store })
+    await expect(service.target()).rejects.toThrow('MODEL_CREDENTIAL_APPLICATION_FAILED')
+  })
 })

@@ -9,7 +9,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # 新 Air(macOS 15.7.3)上打开报「这个版本不能与此版本的 macOS 配合使用」。与 Info.plist 的 LSMinimumSystemVersion 同一个数。
 MAC_TARGET="${MAC_TARGET:-arm64-apple-macos14.0}"
 
-swiftc -O -target "$MAC_TARGET" Sources/main.swift Sources/AppDelegate.swift Sources/Config.swift Sources/WindowPlacement.swift \
+swiftc -O -target "$MAC_TARGET" Sources/main.swift Sources/InstallHandoff.swift Sources/AppDelegate.swift Sources/Config.swift Sources/WindowPlacement.swift \
   Sources/WindowMode.swift Sources/DragSense.swift Sources/ShellRelaunch.swift Sources/SendTextPolicy.swift Sources/SwitchBudget.swift Sources/TextInsert.swift Sources/WindowControl.swift Sources/HelperSocket.swift Sources/HighlightWindow.swift Sources/WebToken.swift Sources/LoadingCover.swift Sources/ShellReadiness.swift Sources/LoadingCoverView.swift Sources/TitleBar.swift Sources/WebPolicy.swift Sources/WebHost.swift Sources/ActivationSense.swift Sources/ActivationWatch.swift Sources/NotifyPolicy.swift Sources/ShellNotifier.swift \
   Sources/AgentWindowPolicy.swift Sources/AgentWindow.swift Sources/IconColor.swift Sources/AppIconPolicy.swift Sources/AXWake.swift \
   Sources/DisplayAwakePolicy.swift Sources/DisplayAwake.swift Sources/SystemAwakePolicy.swift Sources/SystemAwake.swift Sources/GrantMode.swift Sources/GrantRun.swift Sources/AppOpenLog.swift \

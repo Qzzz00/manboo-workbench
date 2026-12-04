@@ -334,7 +334,26 @@ export function codexAppServerLink(deps: CodexAppServerLinkDeps): CodexAppServer
  * 于是 PATH 上没有 `codex` 时,额度那条实时路一直静默失败、挂着会话文件里的旧快照。
  * 本机现查:`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`(0.159.2)。
  */
-export const CODEX_APP_BUNDLE_BINARY = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex'
+// 相对路径取自本机 com.openai.codex 应用包；每个候选都检查真实文件才采用。
+const CODEX_BUNDLED_CLI = 'Contents/Resources/codex-cli/bin/codex'
+export const CODEX_APP_NAMES = ['ChatGPT', 'Codex'] as const
+export const CODEX_APP_BUNDLE_BINARY = `/Applications/ChatGPT.app/${CODEX_BUNDLED_CLI}`
+
+export function locateCodexCli(pathEnv: string | undefined, exists: (file: string) => boolean, home: string): { bin: string, source: 'path' | 'bundled' } | undefined {
+  for (const dir of (pathEnv ?? '').split(':')) {
+    if (dir && exists(`${dir}/codex`)) return { bin: `${dir}/codex`, source: 'path' }
+  }
+  const roots = home ? ['/Applications', `${home}/Applications`] : ['/Applications']
+  for (const root of roots) {
+    for (const name of CODEX_APP_NAMES) {
+      const bin = `${root}/${name}.app/${CODEX_BUNDLED_CLI}`
+      if (exists(bin)) return { bin, source: 'bundled' }
+    }
+  }
+  const local = home ? [`${home}/.local/bin/codex`] : []
+  const bin = [...local, '/opt/homebrew/bin/codex', '/usr/local/bin/codex'].find(exists)
+  return bin === undefined ? undefined : { bin, source: 'path' }
+}
 
 /**
  * 决定 spawn 哪个 `codex`(2026-09-08 真机:事故删掉 ~/.local/bin 之后 PATH 上再没有 `codex`,
@@ -348,11 +367,9 @@ export function resolveCodexBinary(
   pathEnv: string | undefined,
   exists: (file: string) => boolean,
 ): string {
-  for (const dir of (pathEnv ?? '').split(':')) {
-    if (dir !== '' && exists(`${dir}/codex`)) return 'codex'
-  }
-  if (exists(CODEX_APP_BUNDLE_BINARY)) return CODEX_APP_BUNDLE_BINARY
-  return 'codex'
+  const found = locateCodexCli(pathEnv, exists, process.env.HOME ?? '')
+  if (found !== undefined && (pathEnv ?? '').split(':').some(dir => dir !== '' && found.bin === `${dir}/codex`)) return 'codex'
+  return found?.bin ?? 'codex'
 }
 
 /**

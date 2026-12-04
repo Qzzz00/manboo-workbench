@@ -102,7 +102,7 @@ export type InstallerEvent =
   /** 这一步跳过了(可选步骤失败,或者本来就不用装)。 */
   | { t: 'skip', key: string, why: string }
   /** 停在这一步。`error` 是人话,`tail` 是原始输出的尾巴。 */
-  | { t: 'fail', key: string, title: string, error: string, tail: readonly string[], optional: boolean }
+  | { t: 'fail', key: string, title: string, error: string, tail: readonly string[], optional: boolean, code?: string }
   /** 全装完了。 */
   | { t: 'done', shell_app: string, work_repo: string }
   /**
@@ -605,6 +605,7 @@ export async function runInstaller(deps: RunInstallerDeps): Promise<InstallerOut
         key: spec.key,
         title: spec.title,
         error: view.error ?? '失败了,但没说原因',
+        ...(view.errorCode === undefined ? {} : { code: view.errorCode }),
         tail: view.tail,
         optional: false,
       })

@@ -45,6 +45,7 @@ export type RelayUsageResult =
  * 他其实一条请求都发不出去,面板该说的是"还没接上",不是"用量 0"。
  */
 export interface RelayView {
+  balanceUnavailable?: string
   ready: boolean
   /** 取今日用量。`ready` 为真时才会被调用;不给就当"计量还没接线"。 */
   usage?: () => Promise<RelayUsageResult>
@@ -73,7 +74,7 @@ export function relayQuotaEntry(result: RelayUsageResult): QuotaEntry {
   const byCny = result.usage.daily_cost_limit_cny !== undefined
   const limit = byCny ? result.usage.daily_cost_limit_cny ?? 0 : result.usage.daily_token_limit
   const remaining = byCny ? result.usage.remaining_cny ?? 0 : result.usage.remaining_tokens
-  if (!Number.isFinite(limit) || limit <= 0) {
+  if (!Number.isFinite(limit) || !Number.isFinite(remaining) || limit <= 0) {
     return { kind: 'unknown', note: `${PREFIX} · 中转没说今日上限,算不出还剩多少` }
   }
 
@@ -120,7 +121,12 @@ export async function readRelayView(deps: RelayViewDeps): Promise<RelayView> {
   // 但**没领到令牌就不算 ready** —— 那时候官方余额那条路也还轮不到,见 RelayView 的注释。
   const relay = raw.mode !== 'own'
   const token = typeof raw.relay_token === 'string' && raw.relay_token.trim() !== '' ? raw.relay_token.trim() : undefined
-  if (!relay || token === undefined) return { ready: false }
+  const own = (raw as Record<string, unknown>).own as { base_url?: unknown } | undefined
+  if (!relay && typeof own?.base_url === 'string' && !/^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/.test(own.base_url)) {
+    return { ready: false, balanceUnavailable: '自有 AI 服务 · 无法获取此服务的真实余额，请到服务商账户查看。' }
+  }
+  if (relay && token === undefined) return { ready: false, balanceUnavailable: 'Manboo 服务尚未连接，暂无可用额度信息。' }
+  if (!relay) return { ready: false }
 
   const url = typeof raw.relay_url === 'string' && raw.relay_url.trim() !== ''
     ? raw.relay_url.trim().replace(/\/+$/, '')
@@ -129,6 +135,6 @@ export async function readRelayView(deps: RelayViewDeps): Promise<RelayView> {
 
   return {
     ready: true,
-    usage: () => deps.fetchUsage({ relayUrl: url, token }),
+    usage: () => deps.fetchUsage({ relayUrl: url, token: token! }),
   }
 }

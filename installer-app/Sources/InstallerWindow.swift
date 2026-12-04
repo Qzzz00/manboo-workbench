@@ -6,13 +6,19 @@ import CoreImage
 /// 为什么只有一个窗口:安装器面对的是"第一次见到这个东西"的人,多一个窗就多一次
 /// "我该看哪儿"。系统授权那几个框是 macOS 自己弹的,挡不住也不该挡 —— 结尾那一屏
 /// 提前把它们说清楚(Ben 09-18:安装器不做向导步骤,只在结尾说清楚)。
-final class InstallerWindow: NSObject {
+final class InstallerWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
     private let content = NSView()
     private let kernel: Kernel
+    private let support: InstallerSupport
+    private let inspectionProvider: (() -> InstalledWorkbenchInspection?)?
     private let resources: String
+    private let queryPermissions: (String, @escaping ([InstallerGrant: InstallerGrantState]?) -> Void) -> Void
 
     // 装的过程那一屏上的几件东西(要随事件改,所以留着引用)。
+    private let progressHeader = InstallerWindow.label("", size: 12, color: .secondaryLabelColor)
+    private var failureSummary = ""
+    private var problemReport = ""
     private let stepLabel = InstallerWindow.label("", size: 15, weight: .semibold)
     private let noteLabel = InstallerWindow.label("", size: 12, color: .secondaryLabelColor)
     private let progress = NSProgressIndicator()
@@ -21,9 +27,10 @@ final class InstallerWindow: NSObject {
     private let logToggle = NSButton()
     private let errorLabel = InstallerWindow.label("", size: 13, color: .systemRed)
     private let retryButton = PrimaryButton(title: "重试")
-    /// 出错那一屏上那句「这一趟的日志在哪」与旁边那颗「在访达里显示」(2026-09-27,卡 PN)。
+    /// 出错时提供可保存的问题摘要，正常界面不展示诊断日志。
     private let logFileLabel = InstallerWindow.label("", size: 11, color: .tertiaryLabelColor)
     private let revealLogButton = NSButton()
+    private let supportButton = NSButton(title: "联系支持", target: nil, action: nil)
     /// 内核开头发上来的那条 `logfile` 事件里的路径。空 = 还没发过(老内核 / 起都没起来)。
     private var logFilePath = ""
 
@@ -32,10 +39,26 @@ final class InstallerWindow: NSObject {
     private var currentStepPct: Double = 0
     private var shellApp = "/Applications/工作台.app"
     private var finished = false
+    private var lifecycle = InstallerRunLifecycle()
+    private var exitPromptVisible = false
+    private var pendingDone: (String, String)?
+    private var expectedShellVersion: String?
+    private var launchAttempt: String?
+    private var launchTimer: Timer?
+    private var launchedApp: NSRunningApplication?
+    private var launchStarted = Date()
+    private var grantCheckID: UUID?
+    private var grantCheckAgain = false
+    private var grantsVisible = false
+    private var requestedGrants: Set<InstallerGrant> = []
+    private let recheckGrants = NSButton(title: "重新检查", target: nil, action: nil)
     /// 把事件回显到 stderr(`--auto-start` 验收时用,平时关着)。
     var traceEvents = false
 
-    init(kernel: Kernel, resources: String) {
+    init(kernel: Kernel, resources: String, queryPermissions: @escaping (String, @escaping ([InstallerGrant: InstallerGrantState]?) -> Void) -> Void = InstallerGrantStatus.check, support: InstallerSupport = InstallerSupport(), inspectionProvider: (() -> InstalledWorkbenchInspection?)? = nil) {
+        self.inspectionProvider = inspectionProvider
+        self.support = support
+        self.queryPermissions = queryPermissions
         self.kernel = kernel
         self.resources = resources
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
@@ -43,6 +66,10 @@ final class InstallerWindow: NSObject {
                           backing: .buffered,
                           defer: false)
         super.init()
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(receiveHandoff(_:)),
+            name: Notification.Name(InstallHandoff.response), object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshGrantsOnReturn),
+            name: NSApplication.didBecomeActiveNotification, object: nil)
         // 标题带版本号(2026-09-27):一眼看得出打开的是不是刚下的那一份。
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         window.title = version.isEmpty ? "安装工作台" : "安装工作台 \(version)"
@@ -50,6 +77,7 @@ final class InstallerWindow: NSObject {
         window.appearance = NSAppearance(named: .darkAqua)
         window.center()
         window.contentView = content
+        window.delegate = self
     }
 
     func show() {
@@ -71,19 +99,46 @@ final class InstallerWindow: NSObject {
     // ───────────────────────── 第一屏:开场 ─────────────────────────
 
     func showIntro() {
-        let title = InstallerWindow.label("安装工作台", size: 30, weight: .bold)
+        let inspection = inspectInstallation()
+        let titleText: String
+        switch inspection?.decision {
+        case .openExisting: titleText = "工作台已安装"
+        case .update: titleText = "更新工作台"
+        case .refuseOlder: titleText = "这份安装包较旧"
+        case .refuseUnknown: titleText = "需要检查安装信息"
+        default: titleText = "安装工作台"
+        }
+        let title = InstallerWindow.label(titleText, size: 30, weight: .bold)
         let body = InstallerWindow.label(
             """
             这会把工作台装到这台电脑上:一个叫「工作台」的程序,加上它在后台要用的东西。\
             装好之后它会跟着开机自己启动。
 
             大约需要 3 到 10 分钟,取决于网速 —— 中间要从网上下两样东西,所以请保持联网。\
-            装到一半断了没关系,重新打开这个安装器接着装就行。
+            中断后再次打开，会先检查安装状态，再从安全入口重新执行。
             """,
             size: 13, color: .secondaryLabelColor)
         body.preferredMaxLayoutWidth = 520
 
-        let start = InstallerWindow.button("开始安装", target: self, action: #selector(startInstall))
+        if let inspection {
+            switch inspection.decision {
+            case .openExisting:
+                body.stringValue = "检测到相同版本的工作台和所需文件。点击下方按钮打开；页面准备好后，安装器会退出。"
+            case .refuseOlder:
+                body.stringValue = "这个安装包比当前安装的版本更早，不会覆盖现有安装。你可以打开现有工作台；需要重新安装时，请使用最新安装包。"
+            case .refuseUnknown:
+                body.stringValue = "暂时无法确认安装版本，已停止覆盖已有文件。请使用完整的最新安装包；若仍出现此提示，请联系 Qzzz00@gmail.com。"
+            case .update:
+                body.stringValue = "将更新工作台。更新期间请保持联网；如需退出，会等待当前安装操作结束，避免中途留下不完整的文件。"
+            case .install: break
+            }
+        }
+        let opensExisting = inspection?.decision == .openExisting || (inspection?.decision == .refuseOlder && inspection?.appPath != nil)
+        let start = InstallerWindow.button(opensExisting ? "打开工作台" : "开始安装", target: self, action: opensExisting ? #selector(openExistingWorkbench) : #selector(startInstall))
+        if inspection?.decision == .refuseUnknown || (inspection?.decision == .refuseOlder && !opensExisting) {
+            start.title = "联系支持"
+            start.action = #selector(contactSupport)
+        }
         start.keyEquivalent = "\r"
 
         let stack = NSStackView(views: [title, body])
@@ -94,6 +149,16 @@ final class InstallerWindow: NSObject {
         let container = NSView()
         container.addSubview(stack)
         container.addSubview(start)
+        if inspection?.decision == .openExisting {
+            let recheck = NSButton(title: "重新检查并安装", target: self, action: #selector(startInstall))
+            recheck.bezelStyle = .rounded
+            recheck.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(recheck)
+            NSLayoutConstraint.activate([
+                recheck.trailingAnchor.constraint(equalTo: start.leadingAnchor, constant: -14),
+                recheck.centerYAnchor.constraint(equalTo: start.centerYAnchor),
+            ])
+        }
         stack.translatesAutoresizingMaskIntoConstraints = false
         start.translatesAutoresizingMaskIntoConstraints = false
         // 顶上一条粒子黑洞横幅(2026-09-23 维护者拍板:主视觉用在安装器欢迎页)。
@@ -170,6 +235,7 @@ final class InstallerWindow: NSObject {
         errorLabel.isHidden = true
 
         logToggle.title = "详细日志"
+        logToggle.isHidden = true
         logToggle.setButtonType(.pushOnPushOff)
         logToggle.bezelStyle = .inline
         logToggle.target = self
@@ -193,17 +259,22 @@ final class InstallerWindow: NSObject {
         // 为什么非有不可:界面里那块日志窗口一关就没了,而排障真正要的是她**把日志发过来**。
         logFileLabel.isHidden = true
         logFileLabel.preferredMaxLayoutWidth = 420
-        revealLogButton.title = "在访达里显示"
+        revealLogButton.title = "查看问题信息"
         revealLogButton.bezelStyle = .inline
         revealLogButton.target = self
         revealLogButton.action = #selector(revealLogFile)
         revealLogButton.isHidden = true
-        let logFileRow = NSStackView(views: [logFileLabel, revealLogButton])
+        supportButton.target = self
+        supportButton.action = #selector(contactSupport)
+        supportButton.bezelStyle = .inline
+        supportButton.isHidden = true
+        let logFileRow = NSStackView(views: [logFileLabel, revealLogButton, supportButton])
         logFileRow.orientation = .horizontal
         logFileRow.alignment = .firstBaseline
         logFileRow.spacing = 8
 
-        let header = InstallerWindow.label("正在安装,请不要关掉这个窗口", size: 12, color: .tertiaryLabelColor)
+        progressHeader.stringValue = "正在安装，请保持这个窗口打开"
+        let header = progressHeader
         let stack = NSStackView(views: [header, stepLabel, progress, noteLabel, errorLabel, logFileRow, logToggle, logScroll])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -252,11 +323,13 @@ final class InstallerWindow: NSObject {
     func showGrants(workRepo: String) {
         grantWorkRepo = workRepo
         grantRows = []
+        grantsVisible = true
+        requestedGrants = []
 
-        let title = InstallerWindow.label("还差几个授权。", size: 28, weight: .bold)
+        let title = InstallerWindow.label("让工作台更好地配合你", size: 28, weight: .bold)
         let body = InstallerWindow.label(
             """
-            这几样只有你能点,工作台替不了。趁现在一次点完,以后就不用再管了 —— 工作台更新也不会掉。
+            这两项可以稍后开启，不影响打开工作台。未开启时，操作其他应用和系统通知功能会受限。
             """,
             size: 13, color: .secondaryLabelColor)
         body.preferredMaxLayoutWidth = 520
@@ -270,7 +343,8 @@ final class InstallerWindow: NSObject {
             let name = InstallerWindow.label(grant.label, size: 14, weight: .semibold)
             let state = InstallerWindow.label("还没允许", size: 12, color: .tertiaryLabelColor)
             let why = InstallerWindow.label(grant.why, size: 12, color: .secondaryLabelColor)
-            why.preferredMaxLayoutWidth = 350
+            why.preferredMaxLayoutWidth = 280
+            state.preferredMaxLayoutWidth = 280
             let button = PrimaryButton(title: "去允许")
             button.target = self
             button.action = #selector(askGrant(_:))
@@ -281,7 +355,8 @@ final class InstallerWindow: NSObject {
             settings.tag = button.tag
 
             let head = NSStackView(views: [name, state])
-            head.orientation = .horizontal
+            head.orientation = .vertical
+            head.alignment = .leading
             head.spacing = 10
             let text = NSStackView(views: [head, why])
             text.orientation = .vertical
@@ -298,18 +373,17 @@ final class InstallerWindow: NSObject {
 
             stack.addView(row, in: .top)
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            buttons.widthAnchor.constraint(equalToConstant: 220).isActive = true
             grantRows.append(GrantRowViews(grant: grant, state: state, button: button, settings: settings))
         }
 
-        // 文稿 / 日历:如实说一句,不做成一颗点了没用的键(理由在 Grants.swift)。
-        let later = InstallerWindow.label(documentsAndCalendarNote, size: 12, color: .tertiaryLabelColor)
+        let later = InstallerWindow.label("之后使用文件、日历或连接设备时，系统可能再次询问权限。按当时提示选择即可。", size: 12, color: .secondaryLabelColor)
         later.preferredMaxLayoutWidth = 520
         stack.addView(later, in: .top)
-        // 系统防火墙那一问(本机通话服务第一次起来时系统发起,理由在 Grants.swift)。
-        let firewall = InstallerWindow.label(firewallNote, size: 12, color: .tertiaryLabelColor)
-        firewall.preferredMaxLayoutWidth = 520
-        stack.addView(firewall, in: .top)
 
+        recheckGrants.target = self
+        recheckGrants.action = #selector(refreshGrantsOnReturn)
+        stack.addView(recheckGrants, in: .top)
         let skip = NSButton(title: "先跳过", target: self, action: #selector(finishGrants))
         skip.bezelStyle = .inline
         let next = InstallerWindow.button("下一步", target: self, action: #selector(finishGrants))
@@ -333,17 +407,59 @@ final class InstallerWindow: NSObject {
         ])
         swap(to: container)
 
-        refreshGrants()
-        grantTimer?.invalidate()
-        // 每秒读一次 grants.json。她去系统设置里拨开关那几十秒里,这一行会自己变成「已完成」。
-        grantTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refreshGrants() }
+        refreshGrantsOnReturn()
+    }
+
+    @objc private func refreshGrantsOnReturn() {
+        guard grantsVisible else { return }
+        guard grantCheckID == nil else { grantCheckAgain = true; return }
+        let id = UUID()
+        grantCheckID = id
+        recheckGrants.isEnabled = false
+        for row in grantRows { row.state.stringValue = "正在检查…" }
+        queryPermissions(shellApp) { [weak self] states in
+            guard let self, self.grantsVisible, self.grantCheckID == id else { return }
+            self.grantCheckID = nil
+            self.recheckGrants.isEnabled = true
+            defer {
+                if self.grantCheckAgain {
+                    self.grantCheckAgain = false
+                    self.refreshGrantsOnReturn()
+                }
+            }
+            for row in self.grantRows {
+                let state = states?[row.grant] ?? .unknown
+                row.button.isHidden = state == .granted
+                row.settings.isHidden = state == .granted
+                row.button.isEnabled = !self.requestedGrants.contains(row.grant)
+                row.state.textColor = .secondaryLabelColor
+                switch state {
+                case .granted: row.state.stringValue = "已开启"
+                case .missing: row.state.stringValue = "未开启，可以稍后设置"
+                case .unknown: row.state.stringValue = "暂时无法确认，可以重新检查或跳过"
+                }
+            }
+        }
     }
 
     @objc private func askGrant(_ sender: NSButton) {
         let all = InstallerGrant.allCases
         guard sender.tag >= 0, sender.tag < all.count else { return }
         let grant = all[sender.tag]
-        InstallerGrantStatus.ask(grant, shellApp: shellApp)
+        guard sender.isEnabled, !requestedGrants.contains(grant) else { return }
+        sender.isEnabled = false
+        guard InstallerGrantStatus.ask(grant, shellApp: shellApp) else {
+            sender.isEnabled = true
+            if let row = grantRows.first(where: { $0.grant == grant }) {
+                row.state.stringValue = "没能打开授权提示，请打开系统设置，或先跳过。"
+            }
+            return
+        }
+        requestedGrants.insert(grant)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.grantsVisible else { return }
+            self.refreshGrantsOnReturn()
+        }
         // 提示那句只在点过之后出现 —— 没点过就摆一句「系统会弹框」是提前替她担心。
         if let row = grantRows.first(where: { $0.grant == grant }) {
             row.state.stringValue = grant.hint
@@ -355,13 +471,6 @@ final class InstallerWindow: NSObject {
         let all = InstallerGrant.allCases
         guard sender.tag >= 0, sender.tag < all.count else { return }
         InstallerGrantStatus.openSettings(all[sender.tag])
-    }
-
-    /// 读一次状态文件,把已经给了的那几行画成「已完成」。**只读,不问**。
-    /// 没给的那几行一个字不动 —— 她刚点过那一下留下的提示句不该被轮询冲掉。
-    private func refreshGrants() {
-        let states = InstallerGrantStatus.read()
-        for row in grantRows where states[row.grant] == .granted { markGranted(row) }
     }
 
     /// 把一行画成「已完成」。**两颗键一起收走** —— 留一颗灰着的键只会让人想再点一次。
@@ -382,7 +491,10 @@ final class InstallerWindow: NSObject {
         grantTimer?.invalidate()
         grantTimer = nil
         grantRows = []
-        showDone(workRepo: grantWorkRepo)
+        grantsVisible = false
+        grantCheckID = nil
+        grantCheckAgain = false
+        openWorkbench()
     }
 
     // ───────────────────────── 第四屏:装好了 ─────────────────────────
@@ -486,8 +598,57 @@ final class InstallerWindow: NSObject {
 
     // ───────────────────────── 动作 ─────────────────────────
 
+    private func inspectInstallation() -> InstalledWorkbenchInspection? {
+        if let inspectionProvider { return inspectionProvider() }
+        guard kernel is ProcessKernel else { return nil }
+        let target = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        return InstalledWorkbenchInspection.inspect(home: NSHomeDirectory(), target: target)
+    }
+
+    @objc private func openExistingWorkbench() {
+        guard let inspection = inspectInstallation(), let path = inspection.appPath else { showIntro(); return }
+        shellApp = path
+        expectedShellVersion = inspection.appVersion
+        openWorkbench()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { requestExit() }
+    func requestExit() -> Bool {
+        guard !lifecycle.canClose else { return true }
+        guard !exitPromptVisible, !lifecycle.exitRequested else { return false }
+        exitPromptVisible = true
+        let alert = NSAlert()
+        alert.messageText = "安装正在进行"
+        alert.informativeText = "为避免留下不完整的文件，需要等待本次安装结束后退出。也可以继续留在这里。"
+        alert.addButton(withTitle: "继续安装")
+        alert.addButton(withTitle: "安装结束后退出")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            self.exitPromptVisible = false
+            if response == .alertSecondButtonReturn {
+                if self.lifecycle.canClose { NSApp.terminate(nil); return }
+                self.lifecycle.requestExit()
+                self.noteLabel.stringValue = "正在完成本次安装，结束后会自动退出。"
+            }
+        }
+        return false
+    }
+
+    func finishKernelForScreenshot(_ code: Int32) {
+        guard kernel is SilentKernel else { return }
+        handleExit(code)
+    }
+
     /// 截图那一趟要从外面调它(内部可见,不是 private)。
     @objc func startInstall() {
+        guard lifecycle.canClose else { return }
+        if let decision = inspectInstallation()?.decision, decision == .refuseOlder || decision == .refuseUnknown {
+            showIntro()
+            return
+        }
+        guard lifecycle.begin() else { return }
+        pendingDone = nil
+        expectedShellVersion = nil
         showProgress()
         errorLabel.isHidden = true
         retryButton.isHidden = true
@@ -504,10 +665,58 @@ final class InstallerWindow: NSObject {
         logScroll.isHidden = logToggle.state != .on
     }
 
-    /// 在访达里选中那份日志(2026-09-27,卡 PN)。日志还没写出来就什么都不做 —— 不弹框吓人。
+    private func recordProblem(step: String) {
+        problemReport = InstallerProblemSummary.make(id: UUID().uuidString, date: Date(),
+            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "未知",
+            system: ProcessInfo.processInfo.operatingSystemVersionString, step: step, message: failureSummary)
+    }
+
+    /// Preview exactly the whitelist text that can be copied or saved, without raw diagnostics.
     @objc private func revealLogFile() {
-        guard !logFilePath.isEmpty, FileManager.default.fileExists(atPath: logFilePath) else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: logFilePath)])
+        let alert = NSAlert()
+        alert.messageText = "问题信息"
+        alert.informativeText = problemReport
+        alert.addButton(withTitle: "保存问题信息")
+        alert.addButton(withTitle: "复制问题信息")
+        alert.addButton(withTitle: "返回")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            if response == .alertFirstButtonReturn { self.saveProblemReport() }
+            else if response == .alertSecondButtonReturn {
+                self.logFileLabel.stringValue = self.support.copy(self.problemReport) ? "问题信息已复制，可发送至 Qzzz00@gmail.com。" : "未能复制，请保存问题信息后发送。"
+            }
+        }
+    }
+
+    private func saveProblemReport() {
+        support.chooseSave(window) { [weak self] url in
+            guard let self, let url else { return }
+            do {
+                try self.support.save(self.problemReport, to: url)
+                self.logFileLabel.stringValue = "已保存，请发给 Qzzz00@gmail.com。"
+            } catch {
+                self.logFileLabel.stringValue = "未能保存，请打开问题信息并选择复制。"
+            }
+        }
+    }
+
+    @objc private func contactSupport() {
+        let alert = NSAlert()
+        alert.messageText = "联系支持"
+        alert.informativeText = "请将保存的问题信息发到 Qzzz00@gmail.com，并描述你遇到的情况。点击下方按钮可以打开邮件应用，或复制邮箱自行发送。"
+        alert.addButton(withTitle: "打开邮件")
+        alert.addButton(withTitle: "复制邮箱")
+        alert.addButton(withTitle: "返回")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn {
+                if let url = URL(string: "mailto:Qzzz00@gmail.com"), self?.support.openMail(url) != true {
+                    self?.logFileLabel.stringValue = "没能打开邮件应用，请发送至 Qzzz00@gmail.com。"
+                }
+            } else if response == .alertSecondButtonReturn {
+                let copied = self?.support.copy("Qzzz00@gmail.com") == true
+                self?.logFileLabel.stringValue = copied ? "邮箱已复制，请附上保存的问题信息。" : "未能复制，请手动记录 Qzzz00@gmail.com。"
+            }
+        }
     }
 
     /// 截图用:把「详细日志」摊开或收起。
@@ -521,35 +730,90 @@ final class InstallerWindow: NSObject {
     /// **为什么要等**:冷机第一次 launchd 把 DSH 拉起来要 20 秒以上,壳一打开就去连 3080,
     /// 连不上就是一屏错误。让人看着一句「正在启动工作台…」等一会儿,比看一屏错误好。
     @objc private func openWorkbench() {
-        stepLabel.stringValue = "正在启动工作台…"
+        guard launchAttempt == nil else { return }
+        let attempt = UUID().uuidString
+        launchAttempt = attempt
         showProgress()
         progress.isIndeterminate = true
         progress.startAnimation(nil)
-        stepLabel.stringValue = "正在启动工作台…"
-        noteLabel.stringValue = "第一次启动要等一会儿(冷机 20 秒以上)。"
-
+        stepLabel.stringValue = "正在准备工作台"
+        noteLabel.stringValue = "准备好后会自动打开，请稍候。"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.launchAttempt == attempt, self.launchedApp == nil else { return }
+            self.noteLabel.stringValue = "首次启动可能需要多一点时间，准备好后会自动打开。"
+        }
         let uid = getuid()
         DispatchQueue.global().async { [weak self] in
-            _ = InstallerWindow.shell(["/bin/launchctl", "kickstart", "-k", "gui/\(uid)/ai.deepseek.dsh"])
+            if !InstallerWindow.waitForPort(url: "http://127.0.0.1:3080/", seconds: 1) {
+                _ = InstallerWindow.shell(["/bin/launchctl", "kickstart", "gui/\(uid)/ai.deepseek.dsh"])
+            }
             let up = InstallerWindow.waitForPort(url: "http://127.0.0.1:3080/", seconds: 150)
             DispatchQueue.main.async {
-                guard let self else { return }
-                if !up {
-                    self.progress.stopAnimation(nil)
-                    self.errorLabel.isHidden = false
-                    self.errorLabel.stringValue = "等了两分半,工作台还没起来。先把电脑重启一次试试;还是不行的话,这份安装包旁边的说明里写了去哪儿看日志。"
-                    self.retryButton.title = "再等一次"
-                    self.retryButton.target = self
-                    self.retryButton.action = #selector(self.openWorkbench)
-                    self.retryButton.isHidden = false
-                    return
-                }
-                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: self.shellApp),
-                                                   configuration: NSWorkspace.OpenConfiguration()) { _, _ in
-                    DispatchQueue.main.async { NSApp.terminate(nil) }
+                guard let self, self.launchAttempt == attempt else { return }
+                guard up else { self.failLaunch("工作台暂时没能启动。安装已完成，可以重试打开，或保存问题信息。"); return }
+                self.stepLabel.stringValue = "正在打开工作台"
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                configuration.createsNewApplicationInstance = false
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: self.shellApp), configuration: configuration) { app, error in
+                    DispatchQueue.main.async {
+                        guard self.launchAttempt == attempt else { return }
+                        guard error == nil, let app else {
+                            self.failLaunch("工作台未能打开。安装已完成，请重试打开；若仍失败，可以保存问题信息。")
+                            return
+                        }
+                        self.launchedApp = app
+                        self.launchStarted = Date()
+                        self.launchTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.requestHandoff() }
+                        self.requestHandoff()
+                    }
                 }
             }
         }
+    }
+
+    private func requestHandoff() {
+        guard let attempt = launchAttempt, let app = launchedApp else { return }
+        if app.isTerminated { failLaunch("工作台启动时退出了。安装已保留，请重试打开。"); return }
+        if Date().timeIntervalSince(launchStarted) > 10 {
+            noteLabel.stringValue = "工作台已启动，正在等待页面准备好。"
+        }
+        if Date().timeIntervalSince(launchStarted) > 30 {
+            failLaunch("工作台页面还没准备好。可以重试打开，或保存问题信息。")
+            return
+        }
+        let version = expectedShellVersion ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+        DistributedNotificationCenter.default().postNotificationName(Notification.Name(InstallHandoff.request), object: nil,
+            userInfo: ["attempt": attempt, "version": version, "pid": NSNumber(value: app.processIdentifier)], deliverImmediately: true)
+    }
+
+    @objc private func receiveHandoff(_ notification: Notification) {
+        guard let attempt = launchAttempt, let app = launchedApp, !app.isTerminated else { return }
+        let version = expectedShellVersion ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+        guard InstallHandoff.accepts(notification.userInfo, attempt: attempt, version: version, pid: app.processIdentifier) else { return }
+        launchAttempt = nil
+        launchTimer?.invalidate()
+        launchTimer = nil
+        NSApp.terminate(nil)
+    }
+
+    private func failLaunch(_ message: String) {
+        launchAttempt = nil
+        launchTimer?.invalidate()
+        launchTimer = nil
+        launchedApp = nil
+        progress.stopAnimation(nil)
+        progressHeader.stringValue = "安装已完成"
+        stepLabel.stringValue = "暂时无法打开工作台"
+        errorLabel.stringValue = message
+        errorLabel.isHidden = false
+        failureSummary = message
+        recordProblem(step: "opening")
+        retryButton.title = "重试打开"
+        retryButton.target = self
+        retryButton.action = #selector(openWorkbench)
+        retryButton.isHidden = false
+        showLogFileRow()
     }
 
     // ───────────────────────── 事件 → 界面 ─────────────────────────
@@ -562,16 +826,16 @@ final class InstallerWindow: NSObject {
         switch event {
         case .begin(let total):
             totalSteps = max(total, 1)
-        case .step(let index, let total, _, let title):
+        case .step(let index, let total, let key, let title):
             currentStep = index
             totalSteps = max(total, 1)
             currentStepPct = 0
-            stepLabel.stringValue = title
+            stepLabel.stringValue = InstallerProgressPresentation.title(key)
+            append(log: title)
             noteLabel.stringValue = "第 \(index) 步,共 \(total) 步"
             progress.isIndeterminate = false
             updateProgress()
         case .note(let text):
-            noteLabel.stringValue = text
             append(log: text)
         case .log(let text):
             append(log: text)
@@ -585,21 +849,22 @@ final class InstallerWindow: NSObject {
             // 可选步骤没装成不是失败,但也不能假装没发生过 —— 说一句,留在日志里。
             noteLabel.stringValue = "这一步跳过了(不影响使用)"
             append(log: "跳过:" + why)
-        case .fail(_, let title, let error, let tail):
+        case .fail(let key, _, let error, let tail, let code):
             finished = true
-            // 「正在下载工作台的运行时…」→「没能下载工作台的运行时」。省掉那三个点:
-            // 它的意思是"还在动",而这会儿已经停了。
-            stepLabel.stringValue = "没能" + title
-                .replacingOccurrences(of: "正在", with: "")
-                .replacingOccurrences(of: "…", with: "")
-            errorLabel.stringValue = error
+            progressHeader.stringValue = "安装已暂停"
+            stepLabel.stringValue = "安装没能完成"
+            failureSummary = InstallerFailurePresentation.message(error: error, tail: tail, code: code)
+            recordProblem(step: key)
+            errorLabel.stringValue = failureSummary
+            errorLabel.textColor = .labelColor
             errorLabel.isHidden = false
-            retryButton.title = "重试"
+            retryButton.title = "继续安装"
             retryButton.target = self
             retryButton.action = #selector(startInstall)
-            retryButton.isHidden = false
-            noteLabel.stringValue = "装好的那几步不会重装,点「重试」会从这一步接着来。"
-            append(log: "—— 出错那一步的最后几行 ——")
+            retryButton.isHidden = !InstallerFailurePresentation.canRetry(code: code)
+            retryButton.isEnabled = lifecycle.canClose
+            noteLabel.stringValue = "再次尝试时会先检查安装状态。"
+            append(log: error)
             for line in tail { append(log: line) }
             showLogFileRow()
         case .check(let key, let ok, let line, let logins):
@@ -613,29 +878,42 @@ final class InstallerWindow: NSObject {
             shellApp = shell.isEmpty ? shellApp : shell
             progress.doubleValue = 1
             // 先「授权」那一屏,再「装好了」(2026-09-27,卡 IN):趁她还在这儿,把只有她能点的那几下点完。
-            showGrants(workRepo: workRepo)
+            if lifecycle.isRunning { pendingDone = (shellApp, workRepo) }
+            else { showGrants(workRepo: workRepo) }
         }
     }
 
     private func handleExit(_ code: Int32) {
+        if lifecycle.finish() { NSApp.terminate(nil); return }
+        if let done = pendingDone {
+            pendingDone = nil
+            if code == 0 { shellApp = done.0; showGrants(workRepo: done.1); return }
+            finished = false
+        }
+        retryButton.isEnabled = true
         guard !finished else { return }
-        // 内核没说话就退了(被杀掉、崩了)。**不猜原因**,把退出码摆出来。
         finished = true
-        errorLabel.stringValue = "安装程序中途退出了(退出码 \(code)),没有说原因。点「重试」再来一次。"
+        progressHeader.stringValue = "安装已暂停"
+        stepLabel.stringValue = "安装没能完成"
+        failureSummary = InstallerFailurePresentation.message(error: "", tail: [])
+        recordProblem(step: "unknown")
+        errorLabel.stringValue = failureSummary
+        errorLabel.textColor = .labelColor
         errorLabel.isHidden = false
-        retryButton.title = "重试"
+        retryButton.title = "继续安装"
         retryButton.target = self
         retryButton.action = #selector(startInstall)
         retryButton.isHidden = false
+        noteLabel.stringValue = "再次尝试时会先检查安装状态。"
+        append(log: "Installer exited: \(code)")
         showLogFileRow()
     }
 
-    /// 出错那一屏底下那一行:日志在哪 +「在访达里显示」。日志路径还没收到就不说话(不编一条路径)。
     private func showLogFileRow() {
-        guard !logFilePath.isEmpty else { return }
-        logFileLabel.stringValue = "这一趟的完整日志:\(logFilePath)(把它发给我们最有用)"
+        logFileLabel.stringValue = "需要协助时，可以保存本次问题信息。"
         logFileLabel.isHidden = false
         revealLogButton.isHidden = false
+        supportButton.isHidden = false
     }
 
     private func updateProgress() {

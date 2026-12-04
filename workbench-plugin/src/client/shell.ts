@@ -65,3 +65,12 @@ export function postToShell(win: unknown, message: { type: string }): boolean {
 export function notifyShellReady(win: unknown): boolean {
   return postToShell(win, { type: 'ready' })
 }
+
+/** Installation handoff requires settled initial state, not merely a mounted overlay. */
+export function installSurfaceReady(state: {
+  loaded: boolean, stale: boolean, accountKnown: boolean,
+  loginRequired: boolean, firstRun: boolean | undefined, phase: string,
+}): boolean {
+  if (!state.loaded || state.stale || !state.accountKnown) return false
+  return state.loginRequired || state.firstRun === true || (state.firstRun === false && state.phase === 'ready')
+}

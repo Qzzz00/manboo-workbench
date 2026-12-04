@@ -44,6 +44,7 @@ final class Screenshotter {
                                         error: "下不下来 —— 这会儿像是没网,或者网络挡着。连上网之后点「重试」。",
                                         tail: ["npm error network request to https://registry.npmjs.org/@deepseek-ai%2fdsh failed",
                                                "npm error network This is a problem related to network connectivity."]))
+            self.installer.finishKernelForScreenshot(1)
         }))
         // `.done` 之后先是「授权」那一屏(2026-09-27,卡 IN),再点「下一步」才是「装好了」。
         queue.append(("5-授权", {

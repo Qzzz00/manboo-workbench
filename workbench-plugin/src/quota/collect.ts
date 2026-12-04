@@ -193,7 +193,8 @@ async function collectDeepSeek(
     return { entry: sameSource ? entry : { ...entry, no_stale: true }, ...keepSpend }
   }
 
-  const apiKey = (options.env ?? process.env).DEEPSEEK_API_KEY ?? options.credentials?.deepseek
+  if (options.relay?.balanceUnavailable) return { entry: { kind: 'unknown', note: options.relay.balanceUnavailable, no_stale: true }, ...keepSpend }
+  const apiKey = options.credentials?.deepseek ?? (options.env ?? process.env).DEEPSEEK_API_KEY
   if (!apiKey) {
     return {
       entry: {

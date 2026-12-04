@@ -50,6 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // 全体失灵——AppKit 靠菜单项的 keyEquivalent 才知道该把 ⌘C/⌘V/⌘X/⌘A/⌘R/⌘Q
         // 这些键路由给谁,不需要真的露出来给人看,程序化建、挂到 mainMenu 上就够了。
         buildMainMenu()
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(reportInstallReadiness(_:)),
+            name: Notification.Name(InstallHandoff.request), object: nil)
+
 
         // 这一趟是他自己点开的,还是热更新换完壳之后自动拉起来的(2026-09-21)。
         // 判断全在 ShellRelaunch(纯逻辑,run-tests.sh 里有用例);这里只用它的两个结论。
@@ -530,7 +533,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         return SystemAwakePolicy.shouldHold(SystemAwakePolicy.Moment(settingOn: systemAwakeOn))
     }
 
-    func applicationDidResignActive(_ notification: Notification) { refreshDisplayAwake() }
+    func applicationDidResignActive(_ notification: Notification) {
+        if let mode = installPreviousMode {
+            installPreviousMode = nil
+            applyWindowMode(mode)
+        }
+        refreshDisplayAwake()
+    }
     func applicationDidHide(_ notification: Notification) { refreshDisplayAwake() }
     func applicationDidUnhide(_ notification: Notification) { refreshDisplayAwake() }
     func windowDidMiniaturize(_ notification: Notification) { refreshDisplayAwake() }
@@ -974,6 +983,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         consecutiveAuthFailures = 0
     }
 
+    private var installNavigationGeneration = 0
+    private var installPresentedAttempt: String?
+    private var installPreviousMode: ShellWindowMode?
+
+    /// Each installer attempt asks the target process to verify the current visible page.
+    @objc private func reportInstallReadiness(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let attempt = info["attempt"] as? String, UUID(uuidString: attempt) != nil,
+              (info["pid"] as? NSNumber)?.int32Value == ProcessInfo.processInfo.processIdentifier,
+              let window, let webView else { return }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        guard info["version"] as? String == version else { return }
+        if installPresentedAttempt != attempt {
+            installPresentedAttempt = attempt
+            installPreviousMode = windowMode
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            NSApp.unhide(nil)
+            applyWindowMode(.front)
+        }
+        guard window.isVisible, window.occlusionState.contains(.visible),
+              !window.isMiniaturized, !NSApp.isHidden, !webView.isLoading else { return }
+        let url = webView.url
+        let generation = installNavigationGeneration
+        webView.evaluateJavaScript(InstallHandoff.pageScript) { [weak self] value, error in
+            guard let self, error == nil, value as? Bool == true,
+                  self.installNavigationGeneration == generation,
+                  self.loadingCover?.revealedPage == true,
+                  self.webView.url == url, !self.webView.isLoading,
+                  self.window.isVisible, self.window.occlusionState.contains(.visible),
+                  !self.window.isMiniaturized, !NSApp.isHidden else { return }
+            DistributedNotificationCenter.default().postNotificationName(Notification.Name(InstallHandoff.response),
+                object: nil, userInfo: ["attempt": attempt, "version": version,
+                    "pid": NSNumber(value: ProcessInfo.processInfo.processIdentifier),
+                    "visible": true, "interactive": true], deliverImmediately: true)
+        }
+    }
+
     // MARK: - 加载占位(2026-09-23,判断在 LoadingCover.swift)
     //
     // 主框架每开始换一页就盖上(热更新 reload、⌘R 都不露出上游的「Loading plugins…」);
@@ -981,6 +1027,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var loadingCover: LoadingCoverController!
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        installNavigationGeneration += 1
         loadingCover?.cover()
     }
 

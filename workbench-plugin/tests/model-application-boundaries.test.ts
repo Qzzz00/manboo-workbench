@@ -261,7 +261,7 @@ it.each([
     if (stage === 'live') f.setFail(true)
     if (stage === 'session') failSession = true
     if (stage === 'save') writeSpy = vi.spyOn(fs, 'writeFile').mockImplementation(async (file, data, options) => {
-      if (file === f.modelFile) throw new Error('model save rejected')
+      if (file === f.modelFile || String(file).startsWith(`${f.modelFile}.`)) throw new Error('model save rejected')
       return originalWriteFile(file, data, options)
     })
     const attempt = mode === 'own' ? ownPatch : { mode: 'relay' as const }
@@ -275,4 +275,22 @@ it.each([
     if (mode === 'own') expect((await service.update({ mode: 'relay' })).ok).toBe(true)
     expect(readPatchDefaultModel(await readFile(f.patch, 'utf8'))).toEqual({ provider: 'workbench-relay', model: 'deepseek-v4-pro' })
   } finally { writeSpy?.mockRestore(); await f.close() }
+})
+
+it('验证后启用失败保留旧服务、密钥与会话选择，仍可继续使用旧服务', async () => {
+  const f = await fixture()
+  try {
+    const { saveCredential, loadCredentials } = await import('../src/server/credentials.ts')
+    const credentialFile = join(f.dir, 'credentials.json')
+    await saveCredential(credentialFile, 'deepseek', 'test-old')
+    const service = createModelService({ ...f.options, credentialFile, fetchImpl: async () => Response.json({ choices: [{ message: { content: '在。' } }] }) })
+    const before = await readFile(f.modelFile, 'utf8')
+    const verified = await service.verify({ mode: 'own', key: 'test-new', own_base_url: 'https://new.test/v1', own_model: 'qa-new' })
+    expect(verified.ok).toBe(true)
+    f.setFail(true)
+    expect((await service.activate(verified.ticket!)).ok).toBe(false)
+    expect(await readFile(f.modelFile, 'utf8')).toBe(before)
+    expect((await loadCredentials(credentialFile)).deepseek).toBe('test-old')
+    expect(await service.ready()).toBe(true)
+  } finally { await f.close() }
 })

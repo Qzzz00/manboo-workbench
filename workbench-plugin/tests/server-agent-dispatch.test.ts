@@ -88,11 +88,11 @@ describe('这家的命令行在哪', () => {
     expect(cli).toEqual({ found: true, family: 'codex', bin: CODEX_BUNDLED, source: 'bundled' })
   })
 
-  it('Codex:两处都没有 → 如实说没有,而且那句话里有「没有命令行」', () => {
+  it('Codex:两处都没有 → 如实说没有,提示在当前环境未检测到', () => {
     const cli = resolveAgentCli('codex', probe([], { pathEnv: '/usr/bin' }))
     expect(cli.found).toBe(false)
     if (cli.found) return
-    expect(cli.why).toContain('没有命令行')
+    expect(cli.why).toContain('没有检测到 Codex 命令行')
   })
 
   it('Claude:桌面端管的那堆版本里挑最新的一份', () => {

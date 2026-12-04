@@ -53,27 +53,20 @@ describe('CredentialPanel', () => {
     const { impl } = stubFetch()
     render(<CredentialPanel expanded baseUrl={BASE} fetchImpl={impl} />)
 
-    expect(screen.getByLabelText('DeepSeek 的密钥')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '管理连接' })).toBeTruthy()
     // Claude 走 `claude setup-token`，不走浏览器登录态——claude.ai 的服务端重放
     // 会吃反机器人验证页（交接文档已排除第 7 条）。
     expect(screen.getByLabelText('Claude 的密钥')).toBeTruthy()
     await waitFor(() => expect(screen.getAllByRole('button', { name: '登录 ↗' })).toHaveLength(1))
   })
 
-  it('两个 Key 框各写各的——共用一个草稿会串台，还可能把 Key 提交给错的一家', async () => {
+  it('DeepSeek 统一管理连接，Claude 仍独立保存，不提交到模型接口', async () => {
     const { impl, calls } = stubFetch()
     render(<CredentialPanel expanded baseUrl={BASE} fetchImpl={impl} />)
-
-    await userEvent.type(screen.getByLabelText('DeepSeek 的密钥'), 'ds-key')
-    expect((screen.getByLabelText('Claude 的密钥') as HTMLInputElement).value).toBe('')
-
-    await userEvent.type(screen.getByLabelText('Claude 的密钥'), 'sk-ant-setup')
-    expect((screen.getByLabelText('DeepSeek 的密钥') as HTMLInputElement).value).toBe('ds-key')
-
-    // 第二个「保存」是 Claude 那一行（KEY_ROWS 的顺序：DeepSeek、Claude）
-    await userEvent.click(screen.getAllByRole('button', { name: '保存' })[1]!)
-    const posted = calls.find(c => c.method === 'POST' && !c.url.endsWith('/login'))
-    expect(JSON.parse(String(posted?.body))).toEqual({ provider: 'claude_api', key: 'sk-ant-setup' })
+    await userEvent.type(screen.getByLabelText('Claude 的密钥'), 'test-claude')
+    await userEvent.click(within(screen.getByLabelText('Claude 的密钥').closest('form')!).getByRole('button', { name: '保存' }))
+    expect(JSON.parse(String(calls.find(c => c.method === 'POST')?.body))).toEqual({ provider: 'claude_api', key: 'test-claude' })
+    expect(calls.some(c => c.url.includes('/model/'))).toBe(false)
   })
 
   it('点登录会让工作台去开窗口，并显示等待提示——不要求他自己复制 Cookie', async () => {
@@ -100,7 +93,7 @@ describe('CredentialPanel', () => {
   it('Key 保存后立刻清空输入框——不在界面上多留一秒', async () => {
     const { impl } = stubFetch()
     render(<CredentialPanel expanded baseUrl={BASE} fetchImpl={impl} />)
-    const input = screen.getByLabelText('DeepSeek 的密钥') as HTMLInputElement
+    const input = screen.getByLabelText('Claude 的密钥') as HTMLInputElement
 
     await userEvent.type(input, KEY)
     await userEvent.click(screen.getAllByRole('button', { name: '保存' })[0]!)
@@ -112,7 +105,7 @@ describe('CredentialPanel', () => {
     const { impl } = stubFetch()
     render(<CredentialPanel expanded baseUrl={BASE} fetchImpl={impl} />)
 
-    const input = screen.getByLabelText('DeepSeek 的密钥')
+    const input = screen.getByLabelText('Claude 的密钥')
     expect(input.getAttribute('type')).toBe('password')
     expect(input.getAttribute('autocomplete')).toBe('off')
   })

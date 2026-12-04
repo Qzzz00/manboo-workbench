@@ -64,12 +64,12 @@ describe('DeepSeek 格的峰谷一行(2026-09-09,借 save-money 的时间窗语�
 
   it('高峰时说「高峰 · 12:02 转低谷」', () => {
     const cell = dshCell(balance, { phase: 'peak', next_phase: 'offpeak', next_switch: '12:02', periods: [] })
-    expect(cell.peak).toBe('高峰 · 12:02 转低谷')
+    expect(cell.peak).toBe('设定时段：高峰 · 12:02 转低谷（非实时价格）')
   })
 
   it('低谷时说「低谷 · 13:58 转高峰」', () => {
     const cell = dshCell(balance, { phase: 'offpeak', next_phase: 'peak', next_switch: '13:58', periods: [] })
-    expect(cell.peak).toBe('低谷 · 13:58 转高峰')
+    expect(cell.peak).toBe('设定时段：低谷 · 13:58 转高峰（非实时价格）')
   })
 
   it('服务端没给峰谷就没有这一行——不摆空壳,也不在客户端自己算', () => {
@@ -87,6 +87,6 @@ describe('DeepSeek 格的峰谷一行(2026-09-09,借 save-money 的时间窗语�
   it('未接入(还没填 Key)的 DeepSeek 格也照样说峰谷——那是时段,与有没有余额无关', () => {
     const cell = dshCell({ kind: 'unknown', note: '未填 DeepSeek API Key(在工作台里填)' },
       { phase: 'peak', next_phase: 'offpeak', next_switch: '12:02', periods: [] })
-    expect(cell.peak).toBe('高峰 · 12:02 转低谷')
+    expect(cell.peak).toBe('设定时段：高峰 · 12:02 转低谷（非实时价格）')
   })
 })

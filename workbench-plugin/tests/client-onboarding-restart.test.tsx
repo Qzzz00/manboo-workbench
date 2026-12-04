@@ -48,7 +48,7 @@ describe('startOnboardingSessionThroughRestart(跨过那一下重启)', () => {
   })
 
   it('没遇到过重启就连不上:照旧报错(失败不静默)', async () => {
-    await expect(startOnboardingSessionThroughRestart('http://x', script(down), { sleep: async () => {} })).rejects.toThrow('Failed to fetch')
+    await expect(startOnboardingSessionThroughRestart('http://x', script(down), { sleep: async () => {} })).rejects.toThrow('暂时连不上工作台')
   })
 
   it('重启之后新进程给了真答复(4xx):照旧报,不当成「还没回来」', async () => {
@@ -81,6 +81,7 @@ describe('首次流程页上的样子', () => {
     const order: string[] = []
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       const path = String(url).replace(/^https?:\/\/[^/]+/, '').split('?')[0]
+      if (path === '/model') return json(200, { mode: 'own', ready: true })
       if (path === '/onboarding/session') { order.push('session'); return ++sessionCalls === 1 ? restarting() : opened() }
       if (path === '/onboarding') return json(200, { stage, done: false, ...(stage === 'opening' ? {} : { nickname: 'Ben' }) })
       if (path === '/onboarding/answer') {
@@ -99,8 +100,7 @@ describe('首次流程页上的样子', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     // 2026-09-24 起称呼答完才开会话:重启那一下发生在称呼那一屏点「就这么叫」之后,灰字挂在称呼那一屏。
     const server = flowServer('opening')
-    render(<FirstRunFlow baseUrl="http://x" fetchImpl={server.fetchImpl} state={snapshot()} onDone={() => {}} turnsPollMs={0} initialStep="intro" />)
-    await act(async () => { screen.getByRole('button', { name: '已经有在做的事' }).click() })
+    render(<FirstRunFlow baseUrl="http://x" fetchImpl={server.fetchImpl} state={snapshot()} onDone={() => {}} turnsPollMs={0} initialStep="nickname" />)
     fireEvent.change(await screen.findByLabelText('称呼'), { target: { value: 'Ben' } })
     expect(server.order).toEqual([])
     await act(async () => { screen.getByRole('button', { name: '就这么叫' }).click() })
@@ -112,18 +112,19 @@ describe('首次流程页上的样子', () => {
     // 重启完:自己开了会话、进对话屏;灰字那一行没了。称呼与分岔在开会话之前就记上了(阶段机落盘,重启不丢)。
     expect(await screen.findByLabelText('说一句')).toBeInTheDocument()
     expect(screen.queryByText(ONBOARDING_RESTARTING_NOTE)).toBeNull()
-    expect(server.order).toEqual(['nickname', 'mode', 'session', 'session'])
+    expect(server.order).toEqual(['nickname', 'session', 'session'])
   })
 
   it('称呼早就答过的那条路:重启那一下在出场屏上,灰字挂在两颗按钮下面;分岔先记、再开会话', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const server = flowServer('branch')
     render(<FirstRunFlow baseUrl="http://x" fetchImpl={server.fetchImpl} state={snapshot()} onDone={() => {}} turnsPollMs={0} initialStep="intro" />)
-    await act(async () => { screen.getByRole('button', { name: '从一个新点子开始' }).click() })
+    const shortcut = await screen.findByRole('button', { name: '有一个新点子' })
+    await act(async () => { shortcut.click() })
     expect(await screen.findByText(ONBOARDING_RESTARTING_NOTE)).toHaveAttribute('role', 'status')
     await act(async () => { await vi.advanceTimersByTimeAsync(RESTART_POLL_MS + 50) })
     expect(await screen.findByLabelText('说一句')).toBeInTheDocument()
-    expect(server.order).toEqual(['mode', 'session', 'session'])
+    expect(server.order).toEqual(['session', 'session'])
   })
 })
 
@@ -133,6 +134,7 @@ describe('等她回话太久:对话屏上', () => {
     const at = '2026-09-24T01:00:00.000Z'
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       const path = String(url).replace(/^https?:\/\/[^/]+/, '').split('?')[0]
+      if (path === '/model') return json(200, { mode: 'own', ready: true })
       if (path === '/onboarding/turns') return json(200, { turns: [{ seq: 1, role: 'user', text: '我在做一个小程序', at }], busy: true, ended: false, stage: 'branch', done: false })
       if (path === '/onboarding/say') { said.push(JSON.parse(String(init?.body))); return json(200, { ok: true, session_id: 's1' }) }
       if (path === '/setup/apk.json') return json(200, { available: false, path: '/x' })
@@ -141,7 +143,7 @@ describe('等她回话太久:对话屏上', () => {
     const state: WorkbenchState = { agents: [], sessions: [], quota: {}, now: at, stale: false }
     render(<FirstRunFlow baseUrl="http://x" fetchImpl={fetchImpl} state={state} onDone={() => {}} turnsPollMs={0} initialStep="chat" now={() => Date.parse(at) + RESEND_AFTER_MS + 1000} />)
     expect(await screen.findByText(THINKING_SLOW_COLD)).toBeInTheDocument()
-    await act(async () => { screen.getByRole('button', { name: '再发一次' }).click() })
+    await act(async () => { screen.getByRole('button', { name: '再试一次' }).click() })
     expect(said).toEqual([{ text: '我在做一个小程序' }])
   })
 })
@@ -151,7 +153,7 @@ describe('等她回话太久(stageViewOf)', () => {
     ({ speaking: false, busy: true, pending: false, waiting: true, drafting: false, waitedMs, ...over })
   it('8 秒内:照旧「在想…」,没有按钮', () => {
     const view = stageViewOf(waiting(SLOW_AFTER_MS - 1))
-    expect(view.status).toBe('在想…')
+    expect(view.status).toBe('稍等，我想一想。')
     expect(view.resend).toBeUndefined()
   })
   it('过 8 秒补一句人话;刚重启 / 她还一句没回过时说「刚启动,第一句会慢一点」', () => {

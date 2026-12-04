@@ -203,3 +203,18 @@ describe('createButlerSessionOpener:steer 与 running(同事项四意图)', () =
     expect(opener?.running?.('sess-nope')).toBeUndefined()
   })
 })
+
+it('引导规则通过原生系统 section 传递，用户 prompt 保持原文；准备会话不触发模型',async()=>{
+ const prompts:unknown[]=[];let section:{text:(c:{agent?:{id:string}})=>string}|undefined
+ const opener=createButlerSessionOpener({on:vi.fn(),inject:(_names,cb)=>cb({
+ sessionController:{create:async()=>({sessionId:'guide'}),prompt:async(r:unknown)=>{prompts.push(r)}},
+ systemPrompt:{section:(s:typeof section)=>{section=s}},
+ } as never)})!
+ await opener.open('',{systemPrompt:'内部规则',deferPrompt:true})
+ expect(prompts).toHaveLength(0)
+ expect(section!.text({agent:{id:'guide'}})).toBe('内部规则')
+ expect(section!.text({agent:{id:'another'}})).toBe('')
+ await opener.say!('guide','我的工作',undefined,{systemPrompt:'新规则'})
+ expect(prompts).toEqual([expect.objectContaining({content:[{type:'text',text:'我的工作'}]})])
+ expect(section!.text({agent:{id:'guide'}})).toBe('新规则')
+})

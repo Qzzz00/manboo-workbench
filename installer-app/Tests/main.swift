@@ -1,0 +1,96 @@
+import Foundation
+func check(_ value: Bool, _ message: String) { if !value { fatalError(message) } }
+let unknown = InstallerFailurePresentation.message(error: "profile add failed exit 1", tail: [])
+check(!unknown.contains("profile") && !unknown.contains("退出码"), "raw errors leaked")
+check(unknown.contains("保存问题信息"), "missing next action")
+let network = InstallerFailurePresentation.message(error: "failed", tail: ["ENOTFOUND registry.example"])
+check(network.contains("网络"), "network guidance missing")
+let disk = InstallerFailurePresentation.message(error: "ENOSPC", tail: [])
+check(disk.contains("空间"), "disk guidance missing")
+check(!unknown.contains("网络"), "unknown errors must not be blamed on network")
+print("PASS: installer errors describe verified causes and next actions without technical details")
+let valid: [AnyHashable: Any] = ["attempt": "new", "version": "1", "pid": NSNumber(value: 42), "visible": true, "interactive": true]
+check(InstallHandoff.accepts(valid, attempt: "new", version: "1", pid: 42), "valid handoff rejected")
+check(!InstallHandoff.accepts(valid, attempt: "old", version: "1", pid: 42), "stale response accepted")
+check(!InstallHandoff.accepts(valid, attempt: "new", version: "2", pid: 42), "wrong version accepted")
+check(!InstallHandoff.accepts(valid, attempt: "new", version: "1", pid: 43), "wrong process accepted")
+var hidden = valid; hidden["visible"] = false
+check(!InstallHandoff.accepts(hidden, attempt: "new", version: "1", pid: 42), "hidden window accepted")
+var loading = valid; loading["interactive"] = false
+check(!InstallHandoff.accepts(loading, attempt: "new", version: "1", pid: 42), "loading screen accepted")
+check(InstallerProgressPresentation.title("runtime") == "正在准备工作台", "technical runtime label")
+check(InstallerProgressPresentation.title("unknown-key") == "正在安装工作台", "unknown step needs fallback")
+let report = InstallerProblemSummary.make(id: "test", date: Date(timeIntervalSince1970: 0), version: "1", system: "macOS", step: "plugin", message: unknown)
+check(report.contains("问题编号：test") && report.contains("失败步骤：正在安装工作台"), "summary identification missing")
+check(report.contains("自动处理与回退：未确认"), "summary must not claim unverified recovery")
+
+check(InstallerPreflight.decide(target: "0.4.9", installed: ["0.4.10"], complete: true) == .refuseOlder, "old package must not downgrade")
+check(InstallerPreflight.decide(target: "0.4.10", installed: ["0.4.9"], complete: true) == .update, "numeric version comparison")
+check(InstallerPreflight.decide(target: "0.4.10", installed: ["0.4.10"], complete: true) == .openExisting, "complete existing install should open")
+check(InstallerPreflight.decide(target: "0.4.10", installed: ["0.4.10"], complete: false) == .install, "incomplete install needs recheck")
+check(InstallerPreflight.decide(target: "0.4.10", installed: ["unknown"], complete: false) == .refuseUnknown, "unknown existing version must not be overwritten")
+var lifecycle = InstallerRunLifecycle()
+check(lifecycle.begin(), "first install should start")
+check(!lifecycle.begin(), "duplicate install should not start")
+lifecycle.requestExit()
+check(!lifecycle.canClose, "close must wait for child process exit")
+check(lifecycle.finish(), "pending exit should be honored after child exits")
+check(lifecycle.canClose, "idle installer can close")
+let lockDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+try FileManager.default.createDirectory(at: lockDirectory, withIntermediateDirectories: true)
+let firstLock = try InstallerProcessLock(path: lockDirectory.appendingPathComponent("lock").path)
+do { _ = try InstallerProcessLock(path: lockDirectory.appendingPathComponent("lock").path); fatalError("concurrent installer acquired lock") } catch {}
+firstLock.close()
+let nextLock = try InstallerProcessLock(path: lockDirectory.appendingPathComponent("lock").path)
+nextLock.close()
+try FileManager.default.removeItem(at: lockDirectory)
+
+// A child retains the lock after the UI-side handle is closed, including across exec.
+let inheritedDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+try FileManager.default.createDirectory(at: inheritedDir, withIntermediateDirectories: true)
+let inherited = try InstallerProcessLock(path: inheritedDir.appendingPathComponent("lock").path)
+let child = Process()
+child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+child.arguments = ["0.3"]
+child.standardInput = inherited.handle
+try child.run()
+inherited.close()
+do { _ = try InstallerProcessLock(path: inheritedDir.appendingPathComponent("lock").path); fatalError("child lost inherited lock") } catch {}
+child.waitUntilExit()
+let released = try InstallerProcessLock(path: inheritedDir.appendingPathComponent("lock").path)
+released.close()
+try FileManager.default.removeItem(at: inheritedDir)
+print("PASS: old-package prevention, lifecycle and real inherited process lock")
+check(!InstallerFailurePresentation.canRetry(code: "INSTALLER_RECOVERY_MANUAL"), "manual recovery must not suggest retry loops")
+check(InstallerFailurePresentation.message(error: "raw token", tail: [], code: "INSTALLER_RECOVERY_MANUAL").contains("联系支持"), "manual recovery needs next action")
+
+let fixtureHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let fixtureApplications = fixtureHome.appendingPathComponent("system-applications")
+let fixtureApp = fixtureApplications.appendingPathComponent("工作台.app")
+let fixturePlugin = fixtureHome.appendingPathComponent(".dsh/profiles/web/node_modules/@ben/dsh-workbench")
+func put(_ path: URL, _ text: String) throws {
+    try FileManager.default.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try text.write(to: path, atomically: true, encoding: .utf8)
+}
+try put(fixtureApp.appendingPathComponent("Contents/Info.plist"), "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>0.4.10</string></dict></plist>")
+try put(fixtureApp.appendingPathComponent("Contents/MacOS/workbench"), "fixture")
+try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fixtureApp.appendingPathComponent("Contents/MacOS/workbench").path)
+try put(fixturePlugin.appendingPathComponent("package.json"), "{\"version\":\"0.4.10\"}")
+try put(fixturePlugin.appendingPathComponent("lib/index.js"), "fixture")
+try put(fixturePlugin.appendingPathComponent("lib/client.js"), "fixture")
+try put(fixtureHome.appendingPathComponent(".dsh/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"), "fixture")
+try put(fixtureHome.appendingPathComponent(".dsh/node/bin/node"), "fixture")
+try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fixtureHome.appendingPathComponent(".dsh/node/bin/node").path)
+func inspectFixture(_ target: String) -> InstalledWorkbenchInspection { InstalledWorkbenchInspection.inspect(home: fixtureHome.path, target: target, systemApplications: fixtureApplications.path) }
+check(inspectFixture("0.4.10").decision == .openExisting, "real-file complete same version must open")
+check(inspectFixture("0.4.9").decision == .refuseOlder, "actual bundle metadata must prevent downgrade")
+try FileManager.default.removeItem(at: fixturePlugin.appendingPathComponent("lib/client.js"))
+check(inspectFixture("0.4.10").decision == .install, "missing page bundle must trigger installation")
+try put(fixturePlugin.appendingPathComponent("lib/client.js"), "fixture")
+try put(fixtureHome.appendingPathComponent(".dsh/profiles/web/.install-store-recovery.json"), "{\"version\":1,\"phase\":\"rebuilding\"}")
+check(inspectFixture("0.4.10").decision == .install, "interrupted install must not bypass recovery")
+try FileManager.default.removeItem(at: fixtureHome)
+print("PASS: actual-file preflight distinguishes installed, older, incomplete and interrupted states")
+if case .fail(_, _, _, _, let code) = KernelEvent.parse(line: "{\"t\":\"fail\",\"code\":\"INSTALLER_RECOVERY_MANUAL\"}") {
+    check(code == "INSTALLER_RECOVERY_MANUAL", "native parser lost recovery category")
+} else { fatalError("native parser dropped failure") }

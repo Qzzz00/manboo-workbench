@@ -7,7 +7,11 @@ final class InstallerAppDelegate: NSObject, NSApplicationDelegate {
     private let autoStart: Bool
 
     init(kernel: Kernel, resources: String, screenshotDir: String?, autoStart: Bool = false) {
-        self.installer = InstallerWindow(kernel: kernel, resources: resources)
+        if kernel is ProcessKernel {
+            self.installer = InstallerWindow(kernel: kernel, resources: resources)
+        } else {
+            self.installer = InstallerWindow(kernel: kernel, resources: resources, queryPermissions: { _, done in done([:]) })
+        }
         self.screenshotDir = screenshotDir
         self.autoStart = autoStart
     }
@@ -29,6 +33,10 @@ final class InstallerAppDelegate: NSObject, NSApplicationDelegate {
         }
         installer.show()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        installer.requestExit() ? .terminateNow : .terminateCancel
     }
 
     /// 关掉窗口 = 退出。安装器没有"在后台待着"的用处。

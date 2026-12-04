@@ -454,3 +454,29 @@ describe('createFeedService', () => {
     expect(run.note).toContain('关着')
   })
 })
+
+it('tracks source outcomes separately, persists them and rechecks changed keywords', async () => {
+  const dir = await tmpDir()
+  let searches = 0
+  const options = {
+    file: join(dir, 'feed.json'), configFile: join(dir, 'feed-config.json'),
+    projects: async () => [{ id: 'p1', name: '工作台' }],
+    aihotDaily: async () => { throw new Error('AI 日报暂时不可用') },
+    search: async () => ++searches === 1
+      ? { ok: true as const, results: [result({ title: '项目有更新' })] }
+      : { ok: false as const, error: '第二条查询失败' },
+  }
+  const feed = createFeedService(options)
+  await feed.setConfig({ podcast: false, interests: [{ project_id: 'p1', project_name: '工作台', keywords: ['甲', '乙', '丙', '丁', '戊'] }] })
+  expect(await feed.morningSources()).toMatchObject({ aihot: 'not_requested', projects: 'not_requested' })
+  expect(searches).toBe(0)
+  await feed.run()
+  expect(await feed.morningSources()).toMatchObject({ aihot: 'failed', projects: 'partial' })
+  expect(feed.view().groups.flatMap(group => group.items).map(item => item.title)).toContain('项目有更新')
+  const reopened = createFeedService(options)
+  await reopened.load()
+  expect(await reopened.morningSources()).toMatchObject({ aihot: 'failed', projects: 'partial' })
+  await reopened.setConfig({ aihot: false, interests: [{ project_id: 'p1', project_name: '工作台', keywords: ['新方向'] }] })
+  expect(await reopened.morningSources()).toMatchObject({ aihot: 'disabled', projects: 'not_requested' })
+  expect(searches).toBe(2)
+})

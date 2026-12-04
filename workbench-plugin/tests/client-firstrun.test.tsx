@@ -20,10 +20,12 @@ function snapshot(over: Partial<WorkbenchState> = {}): WorkbenchState {
 interface Call { url: string, method: string, body?: Record<string, unknown> }
 
 function fakeServer(options: {
+  modelReady?: boolean
   apk?: { available: boolean, path: string, url?: string, hint?: string, source?: 'cloud' | 'lan', version?: string, size?: number }
   /** /onboarding 回的阶段。 */
   stage?: string
   nickname?: string
+  missingSession?: boolean
   sessionFails?: string
   /** /onboarding/answer 回 400 带这句(阶段机不收)。 */
   answerFails?: string
@@ -48,6 +50,7 @@ function fakeServer(options: {
     const bad = (status: number, error: string): Response =>
       ({ ok: false, status, json: async () => ({ error }) }) as unknown as Response
 
+    if (path === '/model') return ok({ mode: 'own', relay_configured: false, ready: options.modelReady !== false, own_key_configured: options.modelReady !== false })
     if (path === '/setup/apk.json') return ok(options.apk ?? { available: false, path: '/x', hint: '还没出过包' })
     if (path === '/account') {
       return options.account === undefined ? bad(404, '账号未启用') : ok(options.account)
@@ -61,6 +64,7 @@ function fakeServer(options: {
     }
     if (path === '/onboarding/session') {
       if (options.sessionFails !== undefined) return bad(409, options.sessionFails)
+      if (options.missingSession) return ok({ stage, note: '会话未开', seed: '下一题' })
       return ok({ stage, session_id: 's1', first_message: 'x', seed: '开场', resumed: stage !== 'opening' })
     }
     if (path === '/onboarding') {
@@ -264,28 +268,26 @@ function onboardingWrites(server: ReturnType<typeof fakeServer>): string[] {
 }
 
 describe('③ 事务官出场', () => {
-  it('两个按钮;选了分岔、阶段停在开场 → 先去问称呼,**这时不开会话**', async () => {
+  it('首屏快捷表达直接开会话，不要求称呼', async () => {
     const server = fakeServer({ stage: 'opening' })
     flow(server, { initialStep: 'intro' })
-    await userEvent.click(await screen.findByRole('button', { name: '从一个新点子开始' }))
-    expect(await screen.findByLabelText('称呼')).toBeTruthy()
-    expect(onboardingWrites(server)).toEqual([])
+    await userEvent.click(await screen.findByRole('button', { name: '有一个新点子' }))
+    await waitFor(() => expect(onboardingWrites(server)).toEqual(['session']))
+    expect(screen.queryByLabelText('称呼')).toBeNull()
   })
 
-  it('★答完称呼:先记称呼、再记分岔,**最后**才开会话,然后进文字引导', async () => {
+  it('兼容旧称呼页面：保存称呼之后才开会话', async () => {
     const server = fakeServer({ stage: 'opening' })
-    flow(server, { initialStep: 'intro' })
-    await userEvent.click(await screen.findByRole('button', { name: '已经有在做的事' }))
+    flow(server, { initialStep: 'nickname' })
     await userEvent.type(await screen.findByLabelText('称呼'), 'Ben')
     await userEvent.click(screen.getByRole('button', { name: '就这么叫' }))
     expect(await screen.findByLabelText('说一句')).toBeTruthy()
-    expect(onboardingWrites(server)).toEqual(['opening.nickname=Ben', 'branch.mode=existing', 'session'])
+    expect(onboardingWrites(server)).toEqual(['opening.nickname=Ben', 'session'])
   })
 
   it('称呼那一项没记上(阶段机回了人话):人话上屏,不开会话', async () => {
     const server = fakeServer({ stage: 'opening', answerFails: 'nickname:要是非空字符串' })
-    flow(server, { initialStep: 'intro' })
-    await userEvent.click(await screen.findByRole('button', { name: '已经有在做的事' }))
+    flow(server, { initialStep: 'nickname' })
     await userEvent.type(await screen.findByLabelText('称呼'), 'Ben')
     await userEvent.click(screen.getByRole('button', { name: '就这么叫' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('要是非空字符串')
@@ -296,15 +298,14 @@ describe('③ 事务官出场', () => {
   it('会话没开成、他再点一次「就这么叫」:只重开会话,已经记上的称呼与分岔不再交一遍(再交会被 409)', async () => {
     const server = fakeServer({ stage: 'opening', sessionFails: '会话通道没接上,这句话说不进去' })
     const onDone = vi.fn()
-    flow(server, { initialStep: 'intro', onDone })
-    await userEvent.click(await screen.findByRole('button', { name: '已经有在做的事' }))
+    flow(server, { initialStep: 'nickname', onDone })
     await userEvent.type(await screen.findByLabelText('称呼'), 'Ben')
     await userEvent.click(screen.getByRole('button', { name: '就这么叫' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('会话通道没接上')
     const again = screen.getByRole('button', { name: '就这么叫' })
     await waitFor(() => expect(again).toBeEnabled())
     await userEvent.click(again)
-    await waitFor(() => expect(onboardingWrites(server)).toEqual(['opening.nickname=Ben', 'branch.mode=existing', 'session', 'session']))
+    await waitFor(() => expect(onboardingWrites(server)).toEqual(['opening.nickname=Ben', 'session', 'session']))
     expect(screen.getByRole('alert')).toHaveTextContent('会话通道没接上')
     expect(onDone).not.toHaveBeenCalled()
   })
@@ -313,8 +314,7 @@ describe('③ 事务官出场', () => {
     const ask = '你好,很高兴认识你,我是你的专属事务官。……首先,你希望我怎么称呼你?'
     const next = '你想先把哪个项目交给我?说个名字就行,我先只录这一个。'
     const server = fakeServer({ stage: 'opening', turns: [{ seq: 1, role: 'assistant', text: ask, kind: 'seed' }], turnsExtra: { stage: 'projects', seed: next } })
-    flow(server, { initialStep: 'intro' })
-    await userEvent.click(await screen.findByRole('button', { name: '已经有在做的事' }))
+    flow(server, { initialStep: 'nickname' })
     await userEvent.type(await screen.findByLabelText('称呼'), 'Ben')
     await userEvent.click(screen.getByRole('button', { name: '就这么叫' }))
     expect(await screen.findByText(next)).toBeTruthy()
@@ -324,10 +324,10 @@ describe('③ 事务官出场', () => {
   it('称呼已经答过了(阶段在分岔):不再问一遍;**先**记分岔、再开会话,进对话', async () => {
     const server = fakeServer({ stage: 'branch', nickname: 'Ben' })
     flow(server, { initialStep: 'intro' })
-    await userEvent.click(await screen.findByRole('button', { name: '从一个新点子开始' }))
+    await userEvent.click(await screen.findByRole('button', { name: '有一个新点子' }))
     expect(await screen.findByLabelText('说一句')).toBeTruthy()
     expect(screen.queryByLabelText('称呼')).toBeNull()
-    expect(onboardingWrites(server)).toEqual(['branch.mode=fresh', 'session'])
+    expect(onboardingWrites(server)).toEqual(['session'])
   })
 
   it('称呼与分岔都记过了(上次会话没开成、或手机上答过):一项都不再交,直接开会话', async () => {
@@ -564,7 +564,8 @@ describe('刚登录进来(2026-09-24 串联去卡顿)', () => {
       if (path === '/account') return ok({ registered: true, logged_in: loggedIn, ...(loggedIn ? { username: 'ben' } : {}) })
       if (path === '/account/login') { loggedIn = true; return ok({ username: 'ben' }) }
       if (path === '/first-run') { await new Promise<void>(resolve => { releaseFirstRun = resolve }); return ok({}) }
-      if (path === '/setup/apk.json') return ok({ available: false, path: '/x' })
+      if (path === '/model') return ok({ mode: 'own', relay_configured: false, ready: true, own_key_configured: true })
+    if (path === '/setup/apk.json') return ok({ available: false, path: '/x' })
       if (path.startsWith('/config/')) return { ok: false, status: 404, json: async () => ({ error: 'x' }) } as unknown as Response
       return ok(snapshot())
     }) as unknown as typeof fetch
@@ -666,7 +667,7 @@ describe('粒子球舞台(2026-09-23,维护者:「注册之后粒子球就应该
   it('只有 failed 旗子(旧回合没带那句话):给默认人话', async () => {
     const server = fakeServer({ turns: [{ seq: 1, role: 'assistant', text: '你好' }], turnsExtra: { failed: true } })
     flow(server, { initialStep: 'chat' })
-    expect(await screen.findByText(/模型没接上/)).toBeTruthy()
+    expect(await screen.findByText(/刚才没能回上话/)).toBeTruthy()
   })
 
   it('你说完、回合早停了、45 秒没回话:一句人话', async () => {
@@ -682,7 +683,7 @@ describe('粒子球舞台(2026-09-23,维护者:「注册之后粒子球就应该
         now={() => Date.parse('2026-09-23T10:01:00.000Z')}
       />,
     )
-    expect(await screen.findByText(/好一会儿没回上话/)).toBeTruthy()
+    expect(await screen.findByText(/还没有收到回复/)).toBeTruthy()
   })
 
   it('扫描有进度:工作态 + 「已看 N/M」+ 进度条', async () => {
@@ -705,7 +706,7 @@ describe('粒子球舞台(2026-09-23,维护者:「注册之后粒子球就应该
   it('等模型:状态行「在想…」', async () => {
     const server = fakeServer({ turns: [{ seq: 1, role: 'assistant', text: '你好' }], turnsExtra: { busy: true, stage: 'habits' } })
     flow(server, { initialStep: 'chat' })
-    expect(await screen.findByText('在想…')).toBeTruthy()
+    expect(await screen.findByText('稍等，我想一想。')).toBeTruthy()
   })
 
   it('只留「手机上也能接着聊」(换设备接着同一段引导);不留跳过的出口', async () => {
@@ -725,4 +726,25 @@ it('完成旧引导后设置保留添加手机或座机入口', async () => {
   await userEvent.click(await screen.findByRole('button', { name: '添加手机或座机' }))
   expect(server.calls.some(call => call.url === '/pair/start')).toBe(true)
   expect(server.calls.some(call => call.url === '/pair/revoke' || call.url === '/onboarding/restart')).toBe(false)
+})
+
+
+it('旧后端假成功不能进入对话，原处可重新连接且不重复答题', async () => {
+  const options = { stage: 'template', nickname: '测试用户', missingSession: true }
+  const server = fakeServer(options)
+  flow(server)
+  await userEvent.click(await screen.findByRole('button', { name: '已经有在做的事' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('暂时无法启动')
+  expect(screen.getByRole('textbox', { name: '说一句' })).toHaveValue('已经有在做的事')
+  options.missingSession = false
+  await userEvent.click(screen.getByRole('button', { name: '连接恢复后继续' }))
+  expect(await screen.findByRole('textbox', { name: '说一句' })).toBeInTheDocument()
+  expect(server.calls.filter(call => call.url === '/onboarding/answer')).toHaveLength(0)
+})
+
+it('没有 AI 时先连接，不提前显示首次对话入口', async () => {
+  const server = fakeServer({ modelReady: false }); flow(server)
+  expect(await screen.findByLabelText('模型服务的密钥')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '已经有在做的事' })).not.toBeInTheDocument()
+  expect(server.calls.some(c => c.url === '/onboarding/session')).toBe(false)
 })

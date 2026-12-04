@@ -250,3 +250,18 @@ describe('没送到就再送(2026-09-25,卡 fix/slot-current-empty)', () => {
     expect(modeCalls(calls)).toHaveLength(2)
   })
 })
+
+
+describe('安装器页面就绪标记', () => {
+  it.each([
+    [{ registered: true, logged_in: false }, undefined],
+    [{ registered: true, logged_in: true }, {}],
+    [{ registered: true, logged_in: true }, { done_at: '2026-09-18T02:00:00.000Z' }],
+    [undefined, undefined],
+  ])('账号与首次状态落定后，当前页面提供交接标记', async (account, firstRun) => {
+    const server = fakeServer(account, firstRun)
+    const { container } = render(<WorkbenchOverlay {...props(server.fetchImpl)} />)
+    expect(container.querySelector('main[data-install-ready="true"]')).toBeNull()
+    await waitFor(() => expect(container.querySelector('main[data-install-ready="true"]')).not.toBeNull())
+  })
+})

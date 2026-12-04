@@ -1,15 +1,19 @@
+import { AcquaintanceMessage } from './AcquaintanceMessage.tsx'
 /** 电脑完成认识与首次有用后，最后可选连接手机和座机；沿用已有服务端进度。 */
+import { ACQUAINTANCE_EXPERIENCE_LABELS, ACQUAINTANCE_HELLO, canOfferAcquaintanceExperience, type Acquaintance } from '../../firstAcquaintance.ts'
+import { AcquaintanceExperienceStep } from './AcquaintanceExperienceStep.tsx'
+import { AcquaintanceActions } from './AcquaintanceActions.tsx'
 import { ModelPanel } from '../ModelPanel.tsx'
-import { CredentialPanel } from '../CredentialPanel.tsx'
+import { fetchModelStatus, modelSourceLine } from '../model.ts'
 import { Composer } from '../composer/Composer.tsx'
 import { BEAM, onboardingFx } from '../fx/fxModel.ts'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ONBOARDING_RESTARTING_NOTE, type OnboardingStateView, type WorkbenchState } from '../../protocol.ts'
 import type { SetupApkView } from '../../server/setup/types.ts'
 import { PairQr } from '../PairQr.tsx'
 import { fetchSetupApk, setLanAccess, startPairing } from '../setup/setupApi.ts'
 import {
-  answerOnboarding, fetchOnboardingDetail, fetchOnboardingTurns, markFirstRunDone, sayOnboarding,
+  enterAcquaintanceWorkspace, chooseExperience, beginAcquaintance, answerOnboarding, fetchOnboardingDetail, fetchOnboardingTurns, markFirstRunDone, sayOnboarding,
   setOnboardingLeader, startOnboardingSessionThroughRestart, type OnboardingDetailView, type OnboardingTurnView,
 } from './firstRunApi.ts'
 import {
@@ -22,7 +26,7 @@ import {
   readDialogue, scanProgressOf, speakMsFor, stageViewOf, type ScanProgress, type StageView,
 } from './onboardingStage.ts'
 import { useReplyWindow } from './scanHold.ts'
-import { FIRST_RUN_HELLO, FirstTryStep, FirstUseStep, firstUseLine } from './FirstUseStep.tsx'
+import { FIRST_RUN_HELLO, FirstTryStep, FirstUseStep } from './FirstUseStep.tsx'
 
 /** 事务官在这一屏上说的第一句(Ben 亲笔那句里"问称呼"的部分留给称呼那一屏)。 */
 export { FIRST_RUN_HELLO } from './FirstUseStep.tsx'
@@ -41,13 +45,15 @@ export type FirstRunStep = 'phone' | 'pair' | 'intro' | 'nickname' | 'chat' | 'f
 const TURNS_POLL_MS = 2000
 
 export interface FirstRunFlowProps {
+  readClipboard?: () => Promise<string>
   baseUrl: string
   fetchImpl?: typeof fetch
   /** /state 那一份:配对二维码、已配对设备、局域网开关都从它来(上层每拍轮询)。 */
   state: WorkbenchState
   /** 走完或跳过(旗子已经写了)。 */
-  onDone: () => void
+  onDone: (sessionId?: string) => void
   /** 测试传 0 表示不起定时器。 */
+  accountMode?: 'local' | 'cloud' | 'unknown'
   turnsPollMs?: number
   /** 从哪一屏开始。默认第一屏;测试用。 */
   initialStep?: FirstRunStep
@@ -55,14 +61,31 @@ export interface FirstRunFlowProps {
   now?: () => number
 }
 
-export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, initialStep, now }: FirstRunFlowProps) {
+export function FirstRunFlow({ readClipboard, baseUrl, fetchImpl, state, onDone, accountMode, turnsPollMs, initialStep, now }: FirstRunFlowProps) {
   const doFetch = fetchImpl ?? fetch
   const pollMs = turnsPollMs ?? TURNS_POLL_MS
   const [step, setStep] = useState<FirstRunStep>(initialStep ?? 'intro')
+  const [modelChecked, setModelChecked] = useState(false)
+  const [modelReady, setModelReady] = useState(false)
+  const [sourceLine, setSourceLine] = useState('')
+  useEffect(() => {
+    let active = true
+    void fetchModelStatus(baseUrl, doFetch).then(status => {
+      if (!active) return
+      setModelChecked(true); setModelReady(status.ready && !['error', 'quota'].includes(status[status.mode === 'own' ? 'own_connection' : 'relay_connection'] ?? '')); setSourceLine(modelSourceLine(status))
+      if (!status.ready || status[status.mode === 'own' ? 'own_connection' : 'relay_connection'] === 'error'
+        || status[status.mode === 'own' ? 'own_connection' : 'relay_connection'] === 'quota') {
+        setStep(current => current === 'firstuse' || current === 'devices' ? current : 'config')
+      }
+    })
+    return () => { active = false }
+  }, [baseUrl, doFetch])
   const beforeConfig = useRef<FirstRunStep>('intro')
   const [apk, setApk] = useState<SetupApkView | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
+  const [streamingText, setStreamingText] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
+  const [connectionFailed, setConnectionFailed] = useState(false)
   /**
    * DSH 正在为认新凭证重启(2026-09-24):不是出错,只挂一行灰字 + 球的等待态,重启完自动接着往下走、这一行消失。
    * restartedAt:那一下是几点 —— 重启之后她的第一句要冷启动,等得久时状态行说得出为什么(stageViewOf 的 coldStart)。
@@ -79,6 +102,8 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
   const [seed, setSeed] = useState<string | undefined>(undefined)
   const [thinking, setThinking] = useState(false)
   const [draft, setDraft] = useState('')
+  const [onboardingRead, setOnboardingRead] = useState(initialStep !== undefined)
+  const [acquaintance, setAcquaintance] = useState<Acquaintance | undefined>()
   /** 回合表上的几面旗子(2026-09-23):出错、会话没了、阶段、扫描进度。 */
   const [failed, setFailed] = useState(false)
   const [ended, setEnded] = useState(false)
@@ -93,6 +118,25 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
   const [firstTryDone, setFirstTryDone] = useState(false)
   const mounted = useRef(true)
   useEffect(() => () => { mounted.current = false }, [])
+
+  useEffect(() => {
+    if (!modelReady || initialStep !== undefined) return
+    let active = true
+    void fetchOnboardingDetail(baseUrl, doFetch).then(async detail => {
+      if (!active) return
+      if (detail.acquaintance && !detail.acquaintance.workspace_entered_at) {
+        setAcquaintance(detail.acquaintance)
+        const current = detail.done ? await beginAcquaintance(baseUrl, doFetch, true) : detail
+        if (!active) return
+        setAcquaintance(current.acquaintance)
+        if (!current.done) setStep('chat')
+      }
+      setOnboardingRead(true)
+    }).catch(() => {
+      if (active) setError('暂时没能恢复首次对话，可以稍后重试或进入工作台。')
+    })
+    return () => { active = false }
+  }, [baseUrl, doFetch, modelReady, initialStep])
 
   const devices = state.devices ?? []
 
@@ -143,25 +187,57 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
     finishing.current = true
     setError(null)
     try {
-      await markFirstRunDone(baseUrl, true, doFetch)
+      if (acquaintance === undefined) await markFirstRunDone(baseUrl, true, doFetch)
+      else await enterAcquaintanceWorkspace(baseUrl, doFetch)
       onDone()
     } catch (err) {
       finishing.current = false
       setError(err instanceof Error ? err.message : '保存失败，请重试')
     }
-  }, [baseUrl, doFetch, onDone])
+  }, [acquaintance, baseUrl, doFetch, onDone])
 
-  // 认识用户完成后，先试电脑两项，再选择是否连接设备。
+  const leaving = useRef(false)
+  const [leavingView, setLeavingView] = useState(false)
+  const discussingExperience = acquaintance?.experience !== undefined && step === 'chat'
+  const choosingExperience = acquaintance !== undefined && canOfferAcquaintanceExperience(acquaintance)
+  async function enterWorkspace(continueTask = false) {
+    if (leaving.current) return
+    leaving.current = true; setLeavingView(true); setError(null)
+    try {
+      const result = await enterAcquaintanceWorkspace(baseUrl, doFetch)
+      onDone(continueTask ? result.session_id : undefined)
+    } catch (err) {
+      leaving.current = false; setLeavingView(false)
+      setError(err instanceof Error ? err.message : '暂时没能进入工作台，请再试一次。')
+    }
+  }
+
+  // 认识用户完成后，可以查看能力，再按需连接设备。
   const guideDone = onboardingView?.done === true || turnsDone
   const firstUse = state.first_use
-  const firstUseOpen = firstUse !== undefined && firstUse.closed_at === undefined
+  const firstUseOpen = firstUse !== undefined
+  const openReview = async () => {
+    if (leaving.current) return
+    leaving.current = true; setLeavingView(true); setError(null)
+    try {
+      await chooseExperience(baseUrl, undefined, doFetch)
+      setTurnsDone(true)
+      setStep(firstUseOpen ? 'firstuse' : 'devices')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '暂时没能打开首次体验，请再试一次。')
+    } finally {
+      leaving.current = false; setLeavingView(false)
+    }
+  }
   useEffect(() => {
+    if (!onboardingRead || acquaintance !== undefined || busy) return
+    if (guideDone && step === 'config' && beforeConfig.current === 'intro' && firstUseOpen) { setStep('firstuse'); return }
     if (!guideDone || step === 'phone' || step === 'pair' || step === 'firstuse' || step === 'devices' || step === 'config') return
     if (firstUseOpen) { setStep('firstuse'); return }
     setStep('devices')
-  }, [guideDone, step, firstUseOpen])
+  }, [guideDone, step, firstUseOpen, acquaintance, onboardingRead, busy])
   /** 五问前那一问:服务端给了 `first_use`、还没答过、引导还没走完。 */
-  const needFirstTry = firstUse !== undefined && firstUse.asked_at === undefined && !firstTryDone && !guideDone
+  const needFirstTry = false
 
   async function enterPairing(): Promise<void> {
     setBusy(true)
@@ -223,18 +299,20 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
       if (!(await answer('branch', 'mode', answers.mode))) return
     }
     if (!mounted.current) return
+    setConnectionFailed(true)
     await startOnboardingSessionThroughRestart(baseUrl, doFetch, {
       onRestarting: () => { if (mounted.current) { setPreparing(true); setRestartedAt((now ?? Date.now)()) } },
     })
     if (!mounted.current) return
     setPreparing(false)
+    setConnectionFailed(false)
     setStep('chat')
   }
 
   async function resume(): Promise<void> {
     setBusy(true)
     setError(null)
-    try { await recordThenOpen(await fetchOnboardingDetail(baseUrl, doFetch), {}) }
+    try { await recordThenOpen(step === 'intro' ? await beginAcquaintance(baseUrl, doFetch) : await fetchOnboardingDetail(baseUrl, doFetch), {}) }
     catch (err) { if (mounted.current) setError(err instanceof Error ? err.message : '继续引导失败，请重试') }
     finally { if (mounted.current) { setBusy(false); setPreparing(false) } }
   }
@@ -283,12 +361,25 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
 
   // 对话屏:轮询回合。`after` 只问新的,不重复搬运整段对话。
   const lastSeq = turns.length === 0 ? 0 : (turns[turns.length - 1]?.seq ?? 0)
+  const turnSession = useRef<string | undefined>(undefined)
+  const turnRequest = useRef(0)
+  const appliedTurnRequest = useRef(0)
   const readTurns = useCallback(async (after: number) => {
+    const request = ++turnRequest.current
     try {
-      const view = await fetchOnboardingTurns(baseUrl, after, doFetch)
-      if (!mounted.current) return
-      if (view.turns.length > 0) setTurns(prev => [...prev, ...view.turns])
+      let view = await fetchOnboardingTurns(baseUrl, after, doFetch)
+      const changed = view.session_id !== undefined && turnSession.current !== undefined && view.session_id !== turnSession.current
+      if (changed && after > 0) view = await fetchOnboardingTurns(baseUrl, 0, doFetch)
+      if (!mounted.current || request < appliedTurnRequest.current) return
+      appliedTurnRequest.current = request
+      if (view.session_id !== undefined) turnSession.current = view.session_id
+      if (changed || view.turns.length > 0) setTurns(prev => [...new Map([...(changed ? [] : prev), ...view.turns].map(turn => [turn.seq, turn])).values()].sort((a, b) => a.seq - b.seq))
       setThinking(view.busy)
+      setStreamingText(view.streaming_text)
+      if (view.acquaintance !== undefined) {
+        const incoming = view.acquaintance
+        setAcquaintance(previous => !changed && previous && previous.revision > incoming.revision ? previous : incoming)
+      }
       setSeed(view.seed)
       setFailed(view.failed === true)
       setEnded(view.ended === true)
@@ -324,27 +415,38 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
       await readTurns(lastSeq)
     }
     catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : '这句话没说出去')
+      if (mounted.current) { setConnectionFailed((err as { retryable?: boolean })?.retryable !== false); setError(err instanceof Error ? err.message : '这句话没说出去') }
     }
     finally {
       if (mounted.current) setBusy(false)
     }
   }
 
-  async function send(): Promise<void> {
-    const text = draft.trim()
-    if (text === '') return
+  const sending = useRef(false)
+  async function startFromShortcut(text: string): Promise<void> { setDraft(text); await send(text) }
+  async function send(value?: string): Promise<boolean> {
+    const text = (value ?? draft).trim()
+    if (text === '' || sending.current) return false
+    sending.current = true
     setBusy(true)
     setError(null)
     try {
+      if (step === 'intro') {
+        const detail = await beginAcquaintance(baseUrl, doFetch)
+        setAcquaintance(detail.acquaintance)
+        await recordThenOpen(detail, {})
+      }
       await sayOnboarding(baseUrl, text, doFetch)
-      if (mounted.current) { setDraft(''); setSaidAt(clock()) }
+      if (mounted.current) { setDraft(''); setSaidAt(clock()); setConnectionFailed(false) }
       await readTurns(lastSeq)
+      return true
     }
     catch (err) {
-      if (mounted.current) setError(err instanceof Error ? err.message : '这句话没说出去')
+      if (mounted.current) { setConnectionFailed((err as { retryable?: boolean })?.retryable !== false); setError(err instanceof Error ? err.message : '这句话没说出去') }
+      return false
     }
     finally {
+      sending.current = false
       if (mounted.current) setBusy(false)
     }
   }
@@ -358,9 +460,8 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
    */
   const clock = now ?? Date.now
   const dialogue = readDialogue(turns)
-  const herLine = step === 'firstuse' && firstUse !== undefined ? firstUseLine(firstUse)
-    : !phoneLeads && step === 'intro' && needFirstTry ? FIRST_RUN_HELLO
-    : !phoneLeads && step === 'intro' ? (firstTryDone ? INTRO_AFTER_HELLO : FIRST_RUN_HELLO)
+  const herLine = !phoneLeads && step === 'intro' && needFirstTry ? FIRST_RUN_HELLO
+    : !phoneLeads && step === 'intro' ? ACQUAINTANCE_HELLO
     : !phoneLeads && step === 'nickname' ? FIRST_RUN_ASK_NAME
       : !phoneLeads && step === 'chat' ? chatHerLine(turns, seed)
         : undefined
@@ -404,7 +505,7 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
     busy: step === 'chat' && thinking,
     pending: busy,
     waiting: step === 'chat' && dialogue.waiting,
-    drafting: (step === 'chat' ? draft : step === 'nickname' ? nickname : '').trim() !== '',
+    drafting: (step === 'chat' || step === 'intro' ? draft : step === 'nickname' ? nickname : '').trim() !== '',
     ...(turnStage === undefined ? {} : { stage: turnStage }),
     ...(scan === undefined ? {} : { scan }),
     ...(step === 'chat' && dialogue.errorText !== undefined ? { errorText: dialogue.errorText } : {}),
@@ -413,7 +514,7 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
     coldStart: (restartedAt !== undefined && clock() - restartedAt < 180_000) || !turns.some(turn => turn.role === 'assistant'),
   })
   // 电脑主路保留大球；较长的配置与首次有用内容在球下滚动。
-  const orbSize = step === 'phone' || step === 'pair' ? 'small' : 'large'
+  const orbSize = step === 'phone' || step === 'pair' || step === 'firstuse' ? 'small' : 'large'
   /**
    * 排版(2026-09-23 维护者:「桌面端也很丑...不需要弹窗」):**每一屏都没有卡片框**。
    * 同一片背景、球在上居中,下面是标题 + 一句说明 +(二维码)+ 按钮;对话屏(chat)输入框贴底,
@@ -425,11 +526,14 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
     <div className="ben-wb__firstrun ben-wb__onb" role="dialog" aria-modal="true" aria-label="第一次用" data-orb={orbSize} data-step={step} data-cue={stage.cue} data-layout={layout}>
       <OnboardingOrb stage={stage} />
       <div className="ben-wb__onb-body">
+        {!modelChecked ? <p className="ben-wb__firstrun-sub" role="status">正在检查 AI 连接…</p> : <>
+        {sourceLine && step !== 'config' && step !== 'firstuse' && <p className="ben-wb__firstrun-hint" role="status">{sourceLine}</p>}
         {step === 'config' ? <section className="ben-wb__firstrun-step" aria-label="模型与 AI 来源">
-          <ModelPanel baseUrl={baseUrl} fetchImpl={doFetch} />
-          <CredentialPanel baseUrl={baseUrl} fetchImpl={doFetch} />
-          <button type="button" className="ben-wb__firstrun-alt" onClick={() => setStep(beforeConfig.current)}>返回引导</button>
-        </section> : <button type="button" className="ben-wb__firstrun-alt" onClick={() => { beforeConfig.current = step; setStep('config') }}>配置模型与 AI 来源</button>}
+          <ModelPanel baseUrl={baseUrl} fetchImpl={doFetch} {...(readClipboard === undefined ? {} : { readClipboard })} onConnected={status => {
+            setModelReady(status.ready); setSourceLine(modelSourceLine(status)); setStep(beforeConfig.current)
+          }} />
+          {(modelReady || beforeConfig.current === 'firstuse') && <button type="button" className="ben-wb__firstrun-alt" onClick={() => setStep(beforeConfig.current)}>{beforeConfig.current === 'firstuse' ? '返回首次体验' : '继续认识事务官'}</button>}
+        </section> : step !== 'firstuse' && (!modelReady || failed || connectionFailed || error !== null) && <button type="button" className="ben-wb__firstrun-alt" onClick={() => { beforeConfig.current = step; setStep('config') }}>配置模型与 AI 来源</button>}
 
         {step === 'phone' && (
           <PhoneStep
@@ -469,14 +573,17 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
         {!phoneLeads && step === 'intro' && onboardingView !== undefined && !['opening', 'done'].includes(onboardingView.stage) && (
           <button type="button" className="ben-wb__firstrun-go" disabled={busy} onClick={() => { void resume() }}>继续引导</button>
         )}
-        {!phoneLeads && step === 'intro' && !needFirstTry && (
-          <IntroStep
-            greeted={firstTryDone}
-            paired={devices.length > 0}
-            busy={busy}
-            preparing={preparing}
-            onPick={(which) => { void pick(which) }}
-          />
+        {!phoneLeads && step === 'intro' && (
+          <section className="ben-wb__firstrun-step" aria-label="认识事务官">
+            <p className="ben-wb__firstrun-say">{ACQUAINTANCE_HELLO.split('\n\n').map((line, i) => <span key={line}>{i > 0 && <><br /><br /></>}{line}</span>)}</p>
+            <div className="ben-wb__firstrun-row">
+              {['已经有在做的事', '有一个新点子', '先看看你能做什么'].map(text => <button key={text} type="button" className="ben-wb__firstrun-alt" disabled={busy} onClick={() => { void startFromShortcut(text) }}>{text}</button>)}
+            </div>
+            <div className="ben-wb__firstrun-row">
+              <Composer trim="onboarding" text={draft} onTextChange={setDraft} onSubmit={() => send()} busy={busy} glow={busy} fxName="onboarding-input" fxSpec={BEAM.onboardingInput} placeholder="说说你最近在做的事…" ariaLabel="说一句" sendLabel="发送" rows={1} />
+            </div>
+            {preparing && <p className="ben-wb__onb-status" role="status">{ONBOARDING_RESTARTING_NOTE}</p>}
+          </section>
         )}
 
         {!phoneLeads && step === 'nickname' && (
@@ -502,7 +609,8 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
         {!phoneLeads && step === 'chat' && (
           <ChatStep
             turns={turns}
-            {...(herLine === undefined ? {} : { her: herLine })}
+            {...((streamingText || herLine) === undefined ? {} : { her: streamingText || herLine })}
+            streaming={streamingText !== undefined}
             {...(dialogue.you === undefined ? {} : { you: dialogue.you.text })}
             stage={stage}
             showHistory={showHistory}
@@ -511,18 +619,58 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
             busy={busy}
             phonePaired={devices.length > 0}
             onDraft={setDraft}
-            onSend={() => { void send() }}
+            onSend={() => send()}
             onResend={() => { void resend() }}
+            extras={acquaintance !== undefined && (discussingExperience || (!busy && !thinking && !dialogue.waiting && draft.trim() === '')) ? (
+              <div className="ben-wb__onb-actions">
+                {discussingExperience ? <AcquaintanceExperienceStep key={acquaintance.experience} value={acquaintance}
+                  baseUrl={baseUrl} fetchImpl={doFetch} caps={state.agent_caps} isolated={Boolean(firstUse?.readiness?.login_unavailable)}
+                  busy={busy || thinking || dialogue.waiting || leavingView}
+                  onChange={setAcquaintance}
+                  onBack={async () => {
+                    await chooseExperience(baseUrl, undefined, doFetch, true)
+                    await readTurns(lastSeq)
+                  }}
+                  onEnter={() => { void enterWorkspace(true) }}
+                  onSkip={() => { void enterWorkspace() }} />
+                : <AcquaintanceActions value={acquaintance} baseUrl={baseUrl} fetchImpl={doFetch}
+                  onMorning={async () => {
+                    if (acquaintance.background.news_suggestions?.length || acquaintance.background.news_focus?.length) await readTurns(lastSeq)
+                    else await startFromShortcut(ACQUAINTANCE_EXPERIENCE_LABELS.morning)
+                  }}
+                  onRefresh={async () => { setAcquaintance((await fetchOnboardingDetail(baseUrl, doFetch)).acquaintance) }}
+                  onChosen={() => {
+                    if (acquaintance.background.task_draft) void readTurns(lastSeq)
+                    else void startFromShortcut(ACQUAINTANCE_EXPERIENCE_LABELS.delegate)
+                  }} />}
+              </div>
+            ) : undefined}
           />
         )}
 
+        {!phoneLeads && (step === 'chat' || (step === 'intro' && modelReady)) && <div className="ben-wb__onb-exits">
+          <button type="button" className="ben-wb__firstrun-alt" disabled={leavingView} onClick={() => { void enterWorkspace() }}>
+            {discussingExperience ? '进入工作台' : '直接进入工作台'}
+          </button>
+          {step === 'chat' && acquaintance?.ready && !choosingExperience && !discussingExperience && <button type="button" className="ben-wb__firstrun-alt" disabled={leavingView} onClick={() => { void openReview() }}>查看可用功能</button>}
+          {acquaintance?.background.task && !choosingExperience && !discussingExperience && <button type="button" className="ben-wb__firstrun-go" disabled={leavingView} onClick={() => { void enterWorkspace(true) }}>继续刚才的任务</button>}
+        </div>}
         {step === 'firstuse' && firstUse !== undefined && (
           <FirstUseStep
             view={firstUse}
             desktopOnly
+            duringAcquaintance
+            preparingTask={acquaintance?.experience === 'delegate'}
+            suggestedTask={acquaintance?.background.task_draft ?? acquaintance?.background.task ?? acquaintance?.background.proposal}
             baseUrl={baseUrl}
             fetchImpl={doFetch}
-            onFinish={() => { setStep('devices') }}
+            accountMode={accountMode ?? 'unknown'}
+            caps={state.agent_caps}
+            butler={state.butler}
+            modelFailed={failed || connectionFailed}
+            onConfigureModel={() => { beforeConfig.current = 'firstuse'; setStep('config') }}
+            onFinish={() => { void finish() }}
+            onDevices={() => { setStep('devices') }}
           />
         )}
 
@@ -538,7 +686,9 @@ export function FirstRunFlow({ baseUrl, fetchImpl, state, onDone, turnsPollMs, i
             </div>
           </section>
         )}
+        {connectionFailed && error !== null && <button type="button" className="ben-wb__firstrun-go" disabled={busy} onClick={() => { void resume() }}>连接恢复后继续</button>}
         {error !== null && <p className="ben-wb__firstrun-err" role="alert">{error}</p>}
+        </>}
       </div>
     </div>
   )
@@ -694,9 +844,10 @@ function IntroStep({ greeted, paired, busy, preparing, onPick }: {
  * 球下面只放**她最近那一句**(大字)、一行状态(在想 / 找项目的进度 / 出错那句人话)、你刚说的那句(小字);
  * 输入框贴底。前面聊过的收在「看前面的对话」里,点开才出。
  */
-function ChatStep({ turns, her, you, stage, showHistory, onToggleHistory, draft, busy, phonePaired, onDraft, onSend, onResend }: {
+function ChatStep({ turns, her, streaming, you, stage, showHistory, onToggleHistory, draft, busy, phonePaired, onDraft, onSend, onResend, extras }: {
   turns: readonly OnboardingTurnView[]
-  her?: string
+  her?: string | undefined
+  streaming?: boolean
   you?: string
   stage: StageView
   showHistory: boolean
@@ -705,8 +856,9 @@ function ChatStep({ turns, her, you, stage, showHistory, onToggleHistory, draft,
   busy: boolean
   phonePaired: boolean
   onDraft: (text: string) => void
-  onSend: () => void
+  onSend: () => Promise<boolean>
   onResend: () => void
+  extras?: ReactNode
 }) {
   const history = turns.filter(turn => turn.kind !== 'error')
   const meName = useMeName()
@@ -717,7 +869,7 @@ function ChatStep({ turns, her, you, stage, showHistory, onToggleHistory, draft,
     <section className="ben-wb__firstrun-step ben-wb__onb-chat" aria-label="引导对话">
       <h1 className="ben-wb__firstrun-ttl ben-wb__onb-sr">事务官</h1>
       {her !== undefined && her !== '' && (
-        <p key={her} className="ben-wb__onb-her" aria-live="polite">{her}</p>
+        <div className="ben-wb__onb-her ben-wb__onb-message" aria-live="polite"><AcquaintanceMessage text={her} streaming={streaming ?? false} /></div>
       )}
       {stage.trouble !== undefined
         ? <p className="ben-wb__onb-trouble" role="status" data-trouble="true">{stage.trouble}</p>
@@ -732,7 +884,7 @@ function ChatStep({ turns, her, you, stage, showHistory, onToggleHistory, draft,
           </div>
         )}
       {stage.resend === true && (
-        <button type="button" className="ben-wb__firstrun-alt ben-wb__onb-resend" disabled={busy} onClick={onResend}>再发一次</button>
+        <button type="button" className="ben-wb__firstrun-alt ben-wb__onb-resend" disabled={busy} onClick={onResend}>再试一次</button>
       )}
       {you !== undefined && (
         <p className="ben-wb__onb-you"><span className="ben-wb__firstrun-who">{meName}</span>{you}</p>
@@ -742,11 +894,12 @@ function ChatStep({ turns, her, you, stage, showHistory, onToggleHistory, draft,
           {history.map(turn => (
             <li key={turn.seq} className="ben-wb__firstrun-turn" data-role={turn.role}>
               <span className="ben-wb__firstrun-who">{turn.role === 'user' ? meName : '事务官'}</span>
-              <span className="ben-wb__firstrun-text">{turn.text}</span>
+              <div className="ben-wb__firstrun-text">{turn.role === 'assistant' ? <AcquaintanceMessage text={turn.text} /> : turn.text}</div>
             </li>
           ))}
         </ul>
       )}
+      {extras}
       <div className="ben-wb__onb-dock">
         <div className="ben-wb__firstrun-row">
           {/* 统一输入框的「引导」裁剪(2026-09-24):只有文字与发送,光沿边在她想 / 找项目时走。 */}
@@ -754,7 +907,7 @@ function ChatStep({ turns, her, you, stage, showHistory, onToggleHistory, draft,
             trim="onboarding"
             text={draft}
             onTextChange={onDraft}
-            onSubmit={async () => { onSend(); return true }}
+            onSubmit={onSend}
             busy={busy}
             glow={fx.beam}
             fxName="onboarding-input"

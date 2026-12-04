@@ -21,7 +21,9 @@ const harnessRoot = process.env.DSH_HARNESS_DIR
 export default defineConfig({
   define: { __WORKBENCH_VERSION__: JSON.stringify(pkg.version) },
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
+      '@deepseek-ai/dsh-client-ui-primitives': fileURLToPath(new URL('packages/client/ui-primitives/src/index.ts', harnessRoot)),
       // 0.1.2-rc.1:client-runtime 包已拆——defineStore 在 store,SlotRegistry 在 ui-renderer。
       // 指向 src 而非 lib:lib/client.js 是 window.__ModuleLoader__ 闭包工厂产物,vitest 直接 import 不了。
       '@deepseek-ai/dsh-client-store': fileURLToPath(new URL(

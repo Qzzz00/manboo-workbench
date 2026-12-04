@@ -31,7 +31,7 @@
  * 缓存多久、他点了「登录」之后每几秒看一眼。真去碰进程 / 窗口的那几下全是注入的(`index.ts` 接真的,用例接假的)。
  */
 import type {
-  AgentCapView, AgentCapsView, CapCell, CapCellView, CapFamily, CapFixView, DispatchHand,
+  AgentCapView, AgentCapsView, AgentDesktopCheck, AgentCliCheck, CapCell, CapCellView, CapFamily, CapFixView, DispatchHand,
 } from '../protocol.ts'
 /**
  * 命令行能在指定目录里改文件的那几家(2026-10-22 卡 C 起含 Kimi:Kimi Code CLI 2.2.0 实测可 `-p` 非交互)。
@@ -65,6 +65,7 @@ export interface CapTarget {
 export interface CapCliFact {
   /** 这台电脑上找得到它的命令行(`resolveAgentCli`)。 */
   found: boolean
+  executable?: boolean
   /** 登没登:`unknown` = 没查过 / 这次查不出来(不许说成没登)。 */
   login: 'yes' | 'no' | 'unknown'
   /** 查不出来时那一句(给人看的,不含任何输出原文)。 */
@@ -232,7 +233,7 @@ function editCell(family: CapFamily, facts: CapFacts): CapCellView {
         : {
             // 2026-09-30:那颗把 ChatGPT 叫到台前的键删了,该做的那一步写在这一句里(维护者拍板)。
             state: 'no',
-            note: `要让 ${who} 直接改你电脑上的文件,还差一步:在 ChatGPT 里检查更新,把它更新到最新版;更新完这一格自己变`,
+            note: `要让 ${who} 直接改你电脑上的文件,还差一步:没找到用于改文件的那一份，可确认安装位置后重新检测`,
           }
   }
   /**
@@ -281,13 +282,37 @@ function either(first: CapCellView, second: CapCellView | undefined): CapCellVie
   return first.state === 'unknown' && second.state === 'no' ? second : first
 }
 
+function cliCheckView(cli: CapCliFact): AgentCliCheck {
+  const issue = cli.proxy && !cli.proxy.local && !cli.proxy.reachable ? 'proxy'
+    : cli.note?.includes('检测超时') ? 'timeout' : undefined
+  return { found: cli.found, login: cli.login,
+    ...(cli.executable === undefined ? {} : { executable: cli.executable }),
+    ...(cli.note === undefined ? {} : { note: cli.note }),
+    ...(issue === undefined ? {} : { issue }) }
+}
+
+function desktopStatus(installed: boolean | undefined, helper: CapHelperFact, probe?: CapWindowFact): AgentDesktopCheck['status'] {
+  if (installed !== true) return installed === false ? 'missing' : 'unknown'
+  if (!helper.connected) return 'unavailable'
+  if (!helper.authorized) return 'permission'
+  if (!helper.newConversation || !helper.readReply) return 'update'
+  const states = {
+    ok: 'ready', not_running: 'open', no_window: 'open', hidden: 'hidden',
+    sheet: 'dialog', no_input: 'no_input', ax_off: 'access_lost', error: 'error',
+  } as const
+  if (probe?.state === 'error' && /超时|timed?\s*out/i.test(probe.note ?? '')) return 'timeout'
+  return probe === undefined ? 'unverified' : states[probe.state]
+}
+
 /** 一家的三格。纯函数。名字从 `facts.titles`(登记表)来,没有就退回家名。 */
 export function agentCapFrom(family: CapFamily, facts: CapFacts): AgentCapView {
   const who = titleOf(family, facts)
   const installed = facts.installed[family]
-  if (installed === false) {
-    const na: CapCellView = { state: 'na', note: `这台电脑上没装 ${who}` }
-    return { family, title: who, installed: false, cells: { chat: na, edit: na, collect: na }, line: `这台电脑上没装 ${who}` }
+  const cli = facts.cli[family]
+  if (installed === false && cli?.found !== true) {
+    const label = hasCodeCli(family) ? `当前未检测到 ${who}` : `这台电脑上没装 ${who}`
+    const na: CapCellView = { state: 'na', note: label }
+    return { family, title: who, installed: false, cells: { chat: na, edit: na, collect: na }, line: label }
   }
   const cliCell = (purpose: 'chat' | 'collect'): CapCellView | undefined => {
     if (!hasCodeCli(family)) return undefined
@@ -296,8 +321,10 @@ export function agentCapFrom(family: CapFamily, facts: CapFacts): AgentCapView {
     }
     return undefined
   }
-  const chat = either(windowCell(family, facts, 'chat'), cliCell('chat'))
-  const collect = either(windowCell(family, facts, 'collect'), cliCell('collect'))
+  const desktopCell = (purpose: 'chat' | 'collect'): CapCellView => installed === false
+    ? { state: 'na', note: '未检测到桌面应用' } : windowCell(family, facts, purpose)
+  const chat = either(desktopCell('chat'), cliCell('chat'))
+  const collect = either(desktopCell('collect'), cliCell('collect'))
   const edit = editCell(family, facts)
   const cells: Record<CapCell, CapCellView> = { chat, edit, collect }
   return { family, title: who, ...(installed === undefined ? {} : { installed }), cells, line: capLine(who, cells) }
@@ -378,6 +405,7 @@ export function windowFactOf(message: string, at: string): CapWindowFact {
 // ───────────────────────── 读命令行的「登没登」 ─────────────────────────
 
 export interface CliRunResult {
+  failure?: 'launch' | 'timeout'
   code: number | null
   stdout: string
   stderr: string
@@ -402,8 +430,8 @@ export function cliLoginOf(family: 'claude' | 'codex' | 'kimi', run: CliRunResul
     return { login: 'unknown', note: '这次没看出 Claude 登没登(它回的话看不懂)' }
   }
   const text = `${run.stdout}\n${run.stderr}`
-  if (/not logged in/i.test(text)) return { login: 'no' }
-  if (/logged in/i.test(text)) return { login: 'yes' }
+  if (/^\s*not logged in\b/im.test(text)) return { login: 'no' }
+  if (/^[ \t]*logged in\b/im.test(text)) return { login: 'yes' }
   return { login: 'unknown', note: '这次没看出 Codex 登没登' }
 }
 
@@ -550,13 +578,13 @@ export function createAgentCaps(deps: AgentCapsDeps): AgentCaps {
     const found = deps.cliFound(family)
     const at = deps.now().toISOString()
     if (!found) { cli[family] = { found: false, login: 'unknown', at }; return }
-    let result: { login: 'yes' | 'no' | 'unknown', note?: string }
+    let result: { login: 'yes' | 'no' | 'unknown', executable?: boolean, note?: string }
     try { result = await deps.cliLogin(family) }
     catch { result = { login: 'unknown', note: `这次没问出 ${titleOf(family)} 登没登` } }
     let proxy: CapCliFact['proxy']
     try { proxy = await deps.cliProxy?.(family) }
     catch { proxy = undefined }
-    cli[family] = { found: true, login: result.login, ...(result.note === undefined ? {} : { note: result.note }), at, ...(proxy === undefined ? {} : { proxy }) }
+    cli[family] = { found: true, login: result.login, ...(result.executable === undefined ? {} : { executable: result.executable }), ...(result.note === undefined ? {} : { note: result.note }), at, ...(proxy === undefined ? {} : { proxy }) }
   }
 
   async function check(opts: { window?: boolean, families?: readonly CapFamily[] } = {}): Promise<AgentCapsView> {
@@ -571,7 +599,7 @@ export function createAgentCaps(deps: AgentCapsDeps): AgentCaps {
         if (helper.connected && helper.authorized) {
           for (const family of families) {
             // 没装的不看(看了也是「没在运行」);一家看坏了不连累别家。
-            if (deps.installed(family) === false) continue
+            if (deps.installed(family) === false) { delete window[family]; continue }
             try { window[family] = await deps.probeWindow(family) }
             catch (error) { window[family] = windowFactOf(error instanceof Error ? error.message : String(error), deps.now().toISOString()) }
           }
@@ -601,12 +629,20 @@ export function createAgentCaps(deps: AgentCapsDeps): AgentCaps {
   }
 
   function view(): AgentCapsView {
-    return agentCapsFrom(facts(), {
+    const currentFacts = facts()
+    const view = agentCapsFrom(currentFacts, {
       families: familiesNow(),
       ...(checkedAt === undefined ? {} : { checked_at: checkedAt }),
       checking,
       ...(login === undefined ? {} : { login_wait: { family: login.family, since: login.since } }),
     })
+    return { ...view, desktop_checks: {
+      codex: { status: desktopStatus(deps.installed('codex'), currentFacts.helper, window.codex) },
+      claude: { status: desktopStatus(deps.installed('claude'), currentFacts.helper, window.claude) },
+    }, cli_checks: {
+      ...(cli.codex === undefined ? {} : { codex: cliCheckView(cli.codex) }),
+      ...(cli.claude === undefined ? {} : { claude: cliCheckView(cli.claude) }),
+    } }
   }
 
   function pump(): void {

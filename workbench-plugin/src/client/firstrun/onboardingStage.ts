@@ -47,9 +47,9 @@ export interface ScanProgress {
 export type OrbCue = 'idle' | 'listening' | 'thinking' | 'speaking' | 'working' | 'trouble'
 
 /** 服务端没给那句人话时,出错位上的默认说法。 */
-export const TROUBLE_MODEL_DOWN = '我这边模型没接上,刚才那句没听到。稍等几秒再说一遍。'
+export const TROUBLE_MODEL_DOWN = '刚才没能回上话。可以再试一次。'
 export const TROUBLE_ENDED = '这段对话断开了。再说一句,我会接着刚才的往下聊。'
-export const TROUBLE_SILENT = '好一会儿没回上话 —— 可能是模型没接上。稍等几秒再说一遍。'
+export const TROUBLE_SILENT = '等得有点久，还没有收到回复。可以再试一次。'
 export const SCAN_LINE = '正在找你的项目…'
 /** list 阶段(还在看扫描根下有哪些文件夹,总数未知)那一句。手机 butler-app/src/onboarding/scanHold.ts 同一句。 */
 export const SCAN_LIST_LINE = '正在看有哪些文件夹…'
@@ -263,7 +263,7 @@ export function stageViewOf(signals: StageSignals): StageView {
   }
   if (cue === 'thinking') {
     const slow = signals.waiting && (signals.waitedMs ?? 0) >= SLOW_AFTER_MS
-    return { ...view, status: slow ? (signals.coldStart === true ? THINKING_SLOW_COLD : THINKING_SLOW) : '在想…', ...resend }
+    return { ...view, status: slow ? (signals.coldStart === true ? THINKING_SLOW_COLD : THINKING_SLOW) : '稍等，我想一想。', ...resend }
   }
   return view
 }

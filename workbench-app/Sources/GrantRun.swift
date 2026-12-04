@@ -32,7 +32,16 @@ enum GrantRun {
         NSApp.setActivationPolicy(.prohibited)
 
         if request.checkOnly {
-            GrantStatusFile.merge(currentStates(request.kinds))
+            let states = currentStates(request.kinds)
+            GrantStatusFile.merge(states)
+            let args = CommandLine.arguments
+            if let index = args.firstIndex(of: "--grant-query"), index + 1 < args.count,
+               UUID(uuidString: args[index + 1]) != nil,
+               let expiryIndex = args.firstIndex(of: "--grant-query-expires"), expiryIndex + 1 < args.count,
+               let expires = Double(args[expiryIndex + 1]), Date().timeIntervalSince1970 < expires {
+                let path = NSHomeDirectory() + "/.dsh/workbench/grant-check-" + args[index + 1] + ".json"
+                try? GrantStatusFile.encode(states, at: Date()).write(to: URL(fileURLWithPath: path), options: .atomic)
+            }
             exit(0)
         }
 

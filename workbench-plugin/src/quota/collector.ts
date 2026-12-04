@@ -262,8 +262,10 @@ export function startQuotaCollector(options: StartQuotaCollectorOptions): QuotaC
    */
   const claudeRenewGate = createClaudeRenewGate()
 
+  let modelGeneration = 0
   async function collectOnce(): Promise<void> {
     if (stopped) return
+    const generation = modelGeneration
     try {
       // 每轮都重读一次凭据：Ben 在工作台填完会立刻触发一轮，这样那一轮就能用上新 Key。
       let credentials: Credentials = {}
@@ -289,7 +291,7 @@ export function startQuotaCollector(options: StartQuotaCollectorOptions): QuotaC
 
       // 进程刚起来、当天已经采过的话,从落盘账簿接着记——不然重启一次
       // "今日消耗"就从零重新建基线,当天前面花的钱全部消失。
-      if (spend === undefined) {
+      if (spend === undefined && modelGeneration === 0) {
         spend = options.spendLedger?.resume(localDay(new Date(), DEFAULT_TIME_ZONE))
       }
       const schedule = options.peakSchedule?.()
@@ -322,6 +324,7 @@ export function startQuotaCollector(options: StartQuotaCollectorOptions): QuotaC
       const before = service.getState().quota
 
       for (const agent of PULLED) {
+        if (agent === 'dsh' && generation !== modelGeneration) continue
         const entry = result.quota[agent]
         if (entry === undefined) continue
 
@@ -357,7 +360,7 @@ export function startQuotaCollector(options: StartQuotaCollectorOptions): QuotaC
       // 采完就推。额度没有 event 触发广播，不主动推展示台就得等重连。
       options.onUpdated?.()
       // 账本只在成功时推进；失败那轮保持原样，下一轮仍从上次成功处接力。
-      if (result.spend !== undefined) {
+      if (result.spend !== undefined && generation === modelGeneration) {
         spend = result.spend
         // 落盘由账簿自己异步做(失败静默),这里不等它,采集不该被一次写盘拖住。
         options.spendLedger?.record(result.spend)
@@ -454,6 +457,7 @@ export function startQuotaCollector(options: StartQuotaCollectorOptions): QuotaC
   function forgetCredential(provider: CredentialProvider): void {
     const agent = CREDENTIAL_AGENT[provider]
     if (agent === undefined) return
+    if (agent === 'dsh') { modelGeneration++; spend = undefined }
     failures.set(agent, 0)
     service.setQuota(agent, {
       kind: 'unknown',

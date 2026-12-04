@@ -122,7 +122,7 @@ export const OPENING_LINE
 export const PERSONAS = ['沉稳', '周到', '傲娇'] as const
 export type Persona = typeof PERSONAS[number]
 
-export const AUTH_READ_KEYS = ['read_scan_roots', 'read_session_titles', 'read_workbench_state', 'read_client_files', 'read_session_content'] as const
+export const AUTH_READ_KEYS = ['read_scan_roots', 'read_session_titles', 'read_workbench_state', 'read_client_files', 'read_session_content', 'collect_client_memories'] as const
 export const AUTH_WRITE_KEYS = ['write_docs', 'write_commit', 'write_api'] as const
 export type AuthKey = typeof AUTH_READ_KEYS[number] | typeof AUTH_WRITE_KEYS[number]
 
@@ -132,6 +132,7 @@ export const AUTH_KEY_DESC: Record<AuthKey, string> = {
   read_workbench_state: '读工作台状态(/state)',
   // 2026-09-22 Ben 定的 C5:「授权表加『读各家客户端文件』一项」。**三档同 write_docs**
   // (可以 / 要问 / 不可以),因为它管的是"以后还去不去翻",而不是"这一次拷不拷"。
+  collect_client_memories: '在日常工作整理时检查资料更新(开工汇报前与下班整理;仅记忆和规则文件,不含聊天正文)',
   read_client_files: '读各家客户端文件(Claude / Codex / Kimi 的记忆与配置)',
   // 2026-09-25(卡 N「进度靠证据」):判断每件事做到哪了,要看相关会话的**最后几轮**(`read_session_titles` 只到标题)。
   // 统筹 09-25 定:**并进引导 ③ 授权那一段一起问**;已经走完引导的人(维护者)第一次核进度要读时在外层问一次。缺省「要问」。
@@ -943,6 +944,7 @@ export const CONSENT_LABEL: Record<AuthKey, string> = {
   read_scan_roots: '看你放代码的那个目录',
   read_session_titles: '看各家会话的标题',
   read_workbench_state: '看工作台的状态',
+  collect_client_memories: '在日常工作整理时检查资料更新',
   read_client_files: '读 Claude、Codex、Kimi 里记着的东西',
   read_session_content: '看你跟各家 AI 的对话的最后几句(判断事情做到哪了)',
   write_docs: '往记忆文件夹里写',

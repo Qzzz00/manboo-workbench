@@ -106,12 +106,12 @@ describe('/onboarding/*', () => {
     expect(after.onboarding).toMatchObject({ stage: 'opening', done: false, askedAt: '2026-09-15T01:00:00.000Z' })
   })
 
-  it('没接会话通道 → 事项照旧:200 + note 会话未开,第一条消息照样回给前台', async () => {
+  it('没接会话通道 → 503，不给前台假成功', async () => {
     const { url } = await serve()
     const opened = await post(url, '/onboarding/session', {})
-    expect(opened.status).toBe(200)
-    expect(opened.body).toMatchObject({ ok: true, note: '会话未开' })
-    expect(typeof opened.body.first_message).toBe('string')
+    expect(opened.status).toBe(503)
+    expect(opened.body).toMatchObject({ code: 'onboarding_unavailable' })
+    expect(opened.body.first_message).toBeUndefined()
   })
 
   it('answer:合法推进 200,带下一阶段;跳阶段 409;坏 key 400;坏 JSON 400', async () => {

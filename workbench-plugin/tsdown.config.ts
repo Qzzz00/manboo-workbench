@@ -9,6 +9,7 @@ const define = { __WORKBENCH_VERSION__: JSON.stringify(pkg.version), ...buildEnd
 
 const id = '@ben/dsh-workbench'
 const clientExternals = [
+  '@deepseek-ai/dsh-client-ui-primitives',
   'react',
   'react/jsx-runtime',
   '@deepseek-ai/dsh-client-store', // 0.1.2-rc.1 起 defineStore 搬到 store 包,且是平台模块(platform.ts PLATFORM_MODULES),由宿主提供

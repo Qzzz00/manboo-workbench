@@ -463,9 +463,9 @@ describe('中断续做', () => {
   it('开不出会话 → 如实回「会话未开」,第一条消息照样给(前台可以自己贴)', async () => {
     const fx = await fixture()
     const opened = await fx.service.openSession(undefined, 'http://127.0.0.1:8791')
-    expect(opened).toMatchObject({ ok: true, stage: 'opening', note: '会话未开' })
+    expect(opened).toMatchObject({ ok: false, status: 503, code: 'onboarding_unavailable' })
     const thrown = await fx.service.openSession({ open: async () => { throw new Error('boom') } }, 'http://127.0.0.1:8791')
-    expect(thrown).toMatchObject({ ok: true, note: '会话未开' })
+    expect(thrown).toMatchObject({ ok: false, code: 'onboarding_unavailable' })
   })
 })
 
@@ -721,5 +721,22 @@ describe('老存档的「走完那一刻」(2026-09-25)', () => {
     expect(saved.done_at).toBe('2026-09-24T10:51:50.678Z')
     expect(saved.updatedAt).not.toBe('2026-09-24T10:51:50.678Z')
     expect((await fx.reopen()).view().done_at).toBe('2026-09-24T10:51:50.678Z')
+  })
+})
+
+
+describe('引导创建失败保留进度并允许恢复', () => {
+  it.each(['missing', 'empty', 'throw'] as const)('%s 不得返回假成功', async failure => {
+    const fx = await fixture()
+    await ok(fx.service, 'opening', 'nickname', '测试用户')
+    const before = fx.service.detail()
+    const opener = failure === 'missing' ? undefined : { open: async () => {
+      if (failure === 'throw') throw new Error('private diagnostic')
+      return ''
+    } }
+    expect(await fx.service.openSession(opener, 'http://localhost')).toMatchObject({ ok: false, status: 503, code: 'onboarding_unavailable' })
+    expect(fx.service.detail()).toMatchObject({ stage: before.stage, nickname: before.nickname })
+    expect(fx.service.detail().session_id).toBeUndefined()
+    expect(await fx.service.openSession({ open: async () => 'recovered' }, 'http://localhost')).toMatchObject({ ok: true, session_id: 'recovered', resumed: true })
   })
 })

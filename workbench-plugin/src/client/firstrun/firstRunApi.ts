@@ -9,6 +9,9 @@
  * 完成旗子保存失败也交给界面重试。
  */
 
+import type { Acquaintance } from '../../firstAcquaintance.ts'
+import type { FirstUseView } from '../../mainPaths.ts'
+import type { AgentCapsView, ButlerView } from '../../protocol.ts'
 import { ONBOARDING_RESTART_TIMEOUT_TEXT, ONBOARDING_RESTARTING_NOTE } from '../../protocol.ts'
 
 export interface FirstRunView { done_at?: string }
@@ -22,6 +25,7 @@ export class OnboardingRestartingError extends Error {
 }
 
 export interface OnboardingDetailView {
+  acquaintance?: Acquaintance
   stage: string
   done: boolean
   mode?: string
@@ -39,6 +43,9 @@ export interface OnboardingTurnView {
 }
 
 export interface OnboardingTurnsView {
+  streaming_text?: string
+  session_id?: string
+  acquaintance?: Acquaintance
   turns: readonly OnboardingTurnView[]
   busy: boolean
   ended: boolean
@@ -67,22 +74,24 @@ async function parse<T>(res: Response, what: string): Promise<T> {
   try { body = await res.json() }
   catch { throw new Error(`${what}:服务端回的不是 JSON(HTTP ${res.status})`) }
   if (!res.ok) {
-    const error = (body as { error?: unknown } | null)?.error
+    const detail = body as { error?: unknown, note?: unknown } | null
+    const error = detail?.error ?? (what === '打开登录窗口' ? detail?.note : undefined)
     if (res.status === 503 && (body as { restarting?: unknown } | null)?.restarting === true) {
       throw new OnboardingRestartingError(typeof error === 'string' && error !== '' ? error : undefined)
     }
-    throw Object.assign(new Error(typeof error === 'string' ? error : `${what}失败(HTTP ${res.status})`), { status: res.status })
+    throw Object.assign(new Error(typeof error === 'string' ? error : `${what}失败(HTTP ${res.status})`), { retryable: ![401, 402, 403, 429].includes(res.status), status: res.status, code: (body as { code?: unknown })?.code, accepted: (body as { accepted?: unknown })?.accepted })
   }
   return body as T
 }
 
 async function postJson<T>(baseUrl: string, path: string, body: unknown, what: string, fetchImpl: typeof fetch): Promise<T> {
-  const res = await fetchImpl(`${baseUrl}${path}`, {
+  let res: Response
+  try { res = await fetchImpl(`${baseUrl}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     credentials: 'include',
     body: JSON.stringify(body),
-  })
+  }) } catch { throw Object.assign(new Error('暂时连不上工作台。请确认应用仍在运行，连接恢复后再继续。'), { retryable: false }) }
   return await parse<T>(res, what)
 }
 
@@ -123,7 +132,9 @@ export async function fetchOnboardingDetail(baseUrl: string, fetchImpl: typeof f
 export async function startOnboardingSession(baseUrl: string, fetchImpl: typeof fetch = fetch): Promise<{
   stage: string, session_id?: string, first_message: string, seed: string, resumed: boolean, note?: string
 }> {
-  return await postJson(baseUrl, '/onboarding/session', {}, '开始引导', fetchImpl)
+  const result = await postJson<{ stage: string, session_id?: string, first_message: string, seed: string, resumed: boolean }>(baseUrl, '/onboarding/session', {}, '开始引导', fetchImpl)
+  if (typeof result.session_id !== 'string' || result.session_id.trim() === '') throw new Error('对话暂时无法启动，你填写的内容已保存。请重新连接。')
+  return result
 }
 
 /** 重启那一下最多等多久(之后才算真失败、用红字)。DSH 冷启动实测十几秒,留足余量。 */
@@ -183,7 +194,15 @@ export async function fetchOnboardingTurns(
 }
 
 export async function sayOnboarding(baseUrl: string, text: string, fetchImpl: typeof fetch = fetch): Promise<void> {
-  await postJson(baseUrl, '/onboarding/say', { text }, '说这句话', fetchImpl)
+  try {
+    await postJson(baseUrl, '/onboarding/say', { text }, '说这句话', fetchImpl)
+  } catch (error) {
+    const failure = error as { code?: unknown, accepted?: unknown }
+    // 仅服务端明确保证未接收才补发；网络超时或发送结果未知不能重放。
+    if (failure.code !== 'onboarding_session_missing' || failure.accepted !== false) throw error
+    await startOnboardingSessionThroughRestart(baseUrl, fetchImpl)
+    await postJson(baseUrl, '/onboarding/say', { text }, '说这句话', fetchImpl)
+  }
 }
 
 /**
@@ -227,6 +246,61 @@ export async function sayToButler(baseUrl: string, text: string, fetchImpl: type
 }
 
 /** 「登录 Claude / Codex」那颗键:在这台电脑上开它自己的登录窗口(账号密码工作台不经手)。 */
+export async function recheckFirstUseAgents(baseUrl: string, fetchImpl: typeof fetch, family?: 'codex' | 'claude'): Promise<AgentCapsView> {
+  return await postJson(baseUrl, '/agents/caps/check', {
+    families: family === undefined ? ['codex', 'claude'] : [family], window: true, capabilities_only: true,
+  }, '重新检测', fetchImpl)
+}
+
+export async function readFirstUseVoice(baseUrl: string, fetchImpl: typeof fetch) {
+  async function read<T>(path: string): Promise<T> {
+    const response = await fetchImpl(baseUrl + path, { credentials: 'include' }).catch(() => {
+      throw new Error('暂时联系不上工作台，请等应用恢复后再检测。')
+    })
+    if (!response.ok) {
+      throw new Error(response.status === 404 && path === '/butler/status'
+        ? '这台工作台还没有接入本机语音服务。'
+        : '暂时读取不到语音状态，请稍后重新检测。')
+    }
+    return await parse<T>(response, '读取语音状态')
+  }
+  const [butler, firstUse] = await Promise.all([
+    read<ButlerView>('/butler/status'), read<{ view: FirstUseView }>('/first-use'),
+  ])
+  return { butler, readiness: firstUse.view.readiness }
+}
+
+export async function manageFirstUseVoice(baseUrl: string, action: 'open' | 'start', fetchImpl: typeof fetch) {
+  const result = await postJson<{ ok: boolean }>(baseUrl, '/butler/' + action, {}, '操作语音服务', fetchImpl)
+  if (!result.ok) {
+    throw new Error(action === 'open'
+      ? '没能打开语音配置。可进入工作台，在「设置 → 形象与音色」中打开。'
+      : '没能启动本机语音服务。请在工作台的「设置 → 形象与音色」检查服务。')
+  }
+}
+
 export async function loginAgent(baseUrl: string, family: string, fetchImpl: typeof fetch = fetch): Promise<{ ok?: boolean, note?: string }> {
   return await postJson(baseUrl, '/agents/login', { family }, '打开登录窗口', fetchImpl)
+}
+
+export async function beginAcquaintance(baseUrl: string, fetchImpl: typeof fetch, resumeReview = false): Promise<OnboardingDetailView> {
+  return await postJson(baseUrl, '/onboarding/acquaintance', resumeReview ? { resume_review: true } : {}, '开始交流', fetchImpl)
+}
+export async function acquaintanceConsent(baseUrl: string, kind: 'once' | 'continuous', allowed: boolean, fetchImpl: typeof fetch): Promise<{ ok: boolean, note?: string }> {
+  return await postJson(baseUrl, '/onboarding/acquaintance/consent', { kind, allowed }, '记下你的选择', fetchImpl)
+}
+export async function chooseExperience(baseUrl: string, path: 'morning' | 'delegate' | undefined, fetchImpl: typeof fetch, discuss = false): Promise<void> {
+  await postJson(baseUrl, '/onboarding/acquaintance/experience', { path, ...(discuss ? { discuss } : {}) }, '接着开始', fetchImpl)
+}
+
+export function enterAcquaintanceWorkspace(baseUrl: string, fetchImpl: typeof fetch = fetch): Promise<{ok:boolean, session_id?:string}> {
+  return postJson(baseUrl, '/onboarding/acquaintance/finish', {}, '进入工作台', fetchImpl)
+}
+
+export function selectAcquaintanceNews(baseUrl: string, revision: number, selected: string[], save: boolean, fetchImpl: typeof fetch): Promise<OnboardingDetailView> {
+  return postJson(baseUrl, '/onboarding/acquaintance/news', { revision, selected, save }, '更新早报关注方向', fetchImpl)
+}
+
+export function executeAcquaintanceDraft(baseUrl: string, family: 'codex' | 'claude', fetchImpl: typeof fetch): Promise<{ ok: boolean, note?: string }> {
+  return postJson(baseUrl, '/first-use/try', { path: 'delegate', family, confirm_execution: true }, '交给执行工具', fetchImpl)
 }

@@ -82,6 +82,7 @@ describe('对话屏', () => {
         const turns = (body.turns as { seq: number }[] | undefined) ?? [{ seq: 1, role: 'assistant', text: '我找一下' }]
         return ok({ busy: true, ended: false, stage: 'projects', done: false, ...body, turns: turns.filter(turn => turn.seq > after) })
       }
+      if (path === '/model') return ok({ mode: 'own', ready: true })
       if (path === '/first-run') return ok({})
       return ok({ stage: 'projects', done: false })
     }) as unknown as typeof fetch

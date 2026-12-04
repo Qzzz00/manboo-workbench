@@ -102,7 +102,7 @@ fi
 . "$ENV_FILE"   # NODE_VERSION / NODE_TARBALL_NAME / NODE_SHA256 / NODE_URLS / MIN_NODE_MAJOR
 
 MAJOR="$(node_major_of "$NODE_BIN" || true)"
-if [ -n "${MAJOR:-}" ] && [ "$MAJOR" -ge "$MIN_NODE_MAJOR" ] 2>/dev/null; then
+if [ -n "${MAJOR:-}" ] && [ "$MAJOR" -ge "$MIN_NODE_MAJOR" ] 2>/dev/null && "$NODE_BIN" "$NODE_DIR/lib/node_modules/npm/bin/npm-cli.js" --version >/dev/null 2>&1; then
   say "运行环境已经有了,不用重新下"
   exec "$NODE_BIN" "$RESOURCES/kernel/install-from-bundle.mjs" "${PASS_THROUGH[@]}"
 fi
@@ -166,6 +166,7 @@ MAJOR="$(node_major_of "$NODE_BIN" || true)"
 if [ -z "${MAJOR:-}" ] || [ "$MAJOR" -lt "$MIN_NODE_MAJOR" ] 2>/dev/null; then
   fail "运行环境装进去了,但跑不起来。这台 Mac 可能不是 Apple 芯片的(工作台只支持 Apple 芯片)。"
 fi
+"$NODE_BIN" "$NODE_DIR/lib/node_modules/npm/bin/npm-cli.js" --version >/dev/null 2>&1 || fail "运行环境还没有准备完整。请继续安装重新检查；若仍失败，请联系支持。"
 say "运行环境装好了:v$NODE_VERSION"
 
 exec "$NODE_BIN" "$RESOURCES/kernel/install-from-bundle.mjs" "${PASS_THROUGH[@]}"

@@ -30,7 +30,7 @@
  * Key 仍在 credentials.json,**一行明文都不进 model.json 之外的任何地方**:不进日志、不进 /state
  * (`/model/status` 只回「配没配」与地址、模型名 —— 后两样不是秘密,预填设置页用)。
  */
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { BUILD_RELAY_URL } from '../buildEndpoints.ts'
@@ -194,9 +194,12 @@ export async function saveModelConfig(file: string, config: ModelConfig): Promis
     ...rest,
     own: { base_url: own_base_url ?? OWN_DEFAULT_BASE_URL, model: own_model ?? OWN_DEFAULT_MODEL },
   }
-  await writeFile(file, `${JSON.stringify(onDisk, null, 2)}\n`, { mode: 0o600 })
-  // writeFile 的 mode 只在新建时生效,已存在的文件要显式收一次(同 credentials.ts)。
-  await chmod(file, 0o600)
+  const temp = `${file}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temp, `${JSON.stringify(onDisk, null, 2)}\n`, { mode: 0o600 })
+    await rename(temp, file)
+  } finally { await unlink(temp).catch(() => undefined) }
+
 }
 
 /**
@@ -273,6 +276,9 @@ export interface RelayUsageView {
 
 /** 给浏览器看的形状。**没有 relay_token**,只有「领到了没有」。 */
 export interface ModelStatusView {
+  current_model?: string
+  own_connection?: 'missing' | 'saved' | 'verified' | 'error' | 'quota'
+  relay_connection?: 'missing' | 'saved' | 'verified' | 'error' | 'quota'
   mode: ModelMode
   relay_url: string
   /** 这台接没接中转(`relayConfigured`)。false 时界面不给「用工作台提供的服务」那一项,说 {@link NO_RELAY_NOTE}。 */

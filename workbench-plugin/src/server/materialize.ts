@@ -584,7 +584,7 @@ export function extraProjects(archive: MaterializeArchive): ExtraProject[] {
 }
 
 /** 主项目的资讯关键词:只取他话里出现过的那几样。 */
-function mainKeywords(project: ArchivedProject, contestName: string | undefined): string[] {
+export function mainKeywords(project: ArchivedProject, contestName: string | undefined): string[] {
   const text = [project.one_liner, project.details, project.vision, project.status, project.deadline].filter(Boolean).join(' ')
   const words: string[] = []
   if (contestName !== undefined) words.push(`${contestName} 比赛`)

@@ -37,6 +37,7 @@ import { submitCredential, testCredentialConnection, type CredentialTestView } f
 
 export interface ApiKeySetupGateProps {
   baseUrl: string
+  installationReady?: boolean
   fetchImpl?: typeof fetch
   /** 密钥存好、服务端确认 configured 之后调一次——上层据此放行。 */
   onSaved: () => void
@@ -55,7 +56,7 @@ async function defaultReadClipboard(): Promise<string> {
 }
 
 export function ApiKeySetupGate({
-  baseUrl, fetchImpl, onSaved, onSkip, initialStep = 'login', readClipboard,
+  baseUrl, fetchImpl, onSaved, onSkip, initialStep = 'login', readClipboard, installationReady,
 }: ApiKeySetupGateProps) {
   const doFetch = fetchImpl ?? fetch
   const read = readClipboard ?? defaultReadClipboard
@@ -172,7 +173,7 @@ export function ApiKeySetupGate({
   const advance = (to: ApiKeySetupStep): void => { setStep(to); setError(null) }
 
   return (
-    <main className="ben-wb ben-wb__akey" aria-label="配置密钥">
+    <main className="ben-wb ben-wb__akey" aria-label="配置密钥" data-install-ready={installationReady ? "true" : undefined}>
       <style>{GATE_STYLE}</style>
       <div className="ben-wb__akey-hero"><BlackholeHero /></div>
       <div className="ben-wb__akey-body">

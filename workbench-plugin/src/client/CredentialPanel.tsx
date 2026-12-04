@@ -1,3 +1,4 @@
+import { ModelPanel } from './ModelPanel.tsx'
 /**
  * 工作台里配额度凭据的那一块（PRD §8.2 的前置条件）。
  *
@@ -155,6 +156,7 @@ export const COLLECT_PROMISE_LINES: readonly string[] = [
 ]
 
 export interface CredentialPanelProps {
+  onOpenModel?: () => void
   baseUrl: string
   fetchImpl?: typeof fetch
   /**
@@ -200,7 +202,7 @@ export interface CredentialPanelProps {
 
 const EMPTY_STATUS: CredentialStatusView = EMPTY_CREDENTIAL_STATUS
 
-export function CredentialPanel({ baseUrl, fetchImpl, xhs, collect, focusRow, expanded = false }: CredentialPanelProps) {
+export function CredentialPanel({ baseUrl, fetchImpl, xhs, collect, focusRow, expanded = false, onOpenModel }: CredentialPanelProps) {
   const [status, setStatus] = useState<CredentialStatusView>(EMPTY_STATUS)
   // 每家一个草稿。**不能共用一个**：KEY_ROWS 现在有两行（DeepSeek 和 Claude），
   // 共用的话在一个框里打字，另一个框会跟着变——而且保存时可能把别家的 Key 提交上去。
@@ -372,6 +374,12 @@ export function CredentialPanel({ baseUrl, fetchImpl, xhs, collect, focusRow, ex
 
   /** 一家填密钥的那一家:一行 + 「管理 / 去填」,摊开是密码框与「保存」(+ Claude 的「接上」)。 */
   function keyRow({ provider, name, hint, where, connect: oneClick, states }: typeof KEY_ROWS[number]) {
+    if (provider === 'deepseek') return <div key={provider} data-cred={provider}>
+      <SetRow title="DeepSeek / 自有 AI 服务" sub="事务官的模型连接与密钥统一在「模型服务」管理；其他工具的登录独立。">
+        <SetBtn onClick={() => onOpenModel ? onOpenModel() : setEditing(editing === provider ? null : provider)}>管理连接</SetBtn>
+      </SetRow>
+      {onOpenModel === undefined && (editing === provider || focusRow === provider) && <ModelPanel baseUrl={baseUrl} {...(fetchImpl === undefined ? {} : { fetchImpl })} />}
+    </div>
     const on = status[provider]
     const open = expanded || editing === provider
     const live = oneClick === true && connect !== undefined

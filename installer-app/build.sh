@@ -32,7 +32,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # 新 Air(macOS 15.7.3)上打开报「这个版本不能与此版本的 macOS 配合使用」。与 Info.plist 的 LSMinimumSystemVersion 同一个数。
 MAC_TARGET="${MAC_TARGET:-arm64-apple-macos14.0}"
 
-swiftc -O -target "$MAC_TARGET" Sources/main.swift Sources/AppDelegate.swift Sources/InstallerWindow.swift \
+swiftc -O -target "$MAC_TARGET" Sources/main.swift Sources/InstallHandoff.swift Sources/InstallSafety.swift Sources/InstallerSupport.swift Sources/AppDelegate.swift Sources/InstallerWindow.swift \
   Sources/Kernel.swift Sources/Screenshot.swift Sources/Grants.swift \
   -o "$APP/Contents/MacOS/installer" \
   -framework AppKit

@@ -9,7 +9,7 @@ enum KernelEvent {
     case log(String)
     case progress(Double)
     case skip(key: String, why: String)
-    case fail(key: String, title: String, error: String, tail: [String])
+    case fail(key: String, title: String, error: String, tail: [String], code: String? = nil)
     case done(shellApp: String, workRepo: String)
     /// 这一趟的完整日志写在哪(2026-09-27,卡 PN)。stage0.sh 第一条就发它。
     case logfile(path: String)
@@ -47,7 +47,7 @@ enum KernelEvent {
             return .fail(key: json["key"] as? String ?? "",
                          title: json["title"] as? String ?? "",
                          error: json["error"] as? String ?? "没说原因",
-                         tail: json["tail"] as? [String] ?? [])
+                         tail: json["tail"] as? [String] ?? [], code: json["code"] as? String)
         case "done":
             return .done(shellApp: json["shell_app"] as? String ?? "",
                          workRepo: json["work_repo"] as? String ?? "")
@@ -84,15 +84,40 @@ protocol Kernel {
 final class ProcessKernel: Kernel {
     private let resources: String
     private var task: Process?
+    private var installationLock: InstallerProcessLock?
+    private let home: String
+    private let targetVersion: String
 
-    init(resources: String) {
+    init(resources: String, home: String = NSHomeDirectory(), targetVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") {
         self.resources = resources
+        self.home = home
+        self.targetVersion = targetVersion
     }
 
     func run(onEvent: @escaping (KernelEvent) -> Void, onExit: @escaping (Int32) -> Void) {
+        guard task == nil else {
+            onEvent(.note("安装正在进行，请等待当前操作完成。"))
+            return
+        }
+        do {
+            installationLock = try InstallerProcessLock(path: home + "/.dsh/install-session.lock")
+        } catch {
+            onEvent(.fail(key: "busy", title: "安装尚未开始", error: "INSTALLER_BUSY", tail: [], code: "INSTALLER_BUSY"))
+            onExit(-2)
+            return
+        }
+        let preflight = InstalledWorkbenchInspection.inspect(home: home, target: targetVersion)
+        if preflight.decision == .refuseOlder || preflight.decision == .refuseUnknown {
+            installationLock?.close()
+            installationLock = nil
+            onEvent(.fail(key: "version", title: "安装尚未开始", error: preflight.decision == .refuseOlder ? "INSTALLER_OLDER" : "INSTALLER_VERSION_UNKNOWN", tail: [], code: preflight.decision == .refuseOlder ? "INSTALLER_OLDER" : "INSTALLER_VERSION_UNKNOWN"))
+            onExit(-3)
+            return
+        }
         let process = Process()
+        process.standardInput = installationLock?.handle
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [resources + "/stage0.sh", "--resources", resources, "--json"]
+        process.arguments = [resources + "/stage0.sh", "--resources", resources, "--json", "--home", home, "--dsh-home", home + "/.dsh"]
         // 语言环境钉死:内核那边的人话是 UTF-8 中文,继承一个奇怪的 LANG 会变成问号。
         var env = ProcessInfo.processInfo.environment
         env["LANG"] = "zh_CN.UTF-8"
@@ -105,16 +130,28 @@ final class ProcessKernel: Kernel {
         process.standardError = err
 
         // stdout 按行读 JSON;stderr 一律当日志(npm / curl 的噪音都从那儿来)。
-        readLines(from: out) { line in onEvent(KernelEvent.parse(line: line)) }
-        readLines(from: err) { line in onEvent(.log(line)) }
+        let drained = DispatchGroup()
+        drained.enter(); drained.enter()
+        readLines(from: out, onEnd: { drained.leave() }) { line in onEvent(KernelEvent.parse(line: line)) }
+        readLines(from: err, onEnd: { drained.leave() }) { line in onEvent(.log(line)) }
 
         process.terminationHandler = { finished in
-            DispatchQueue.main.async { onExit(finished.terminationStatus) }
+            drained.notify(queue: .main) {
+                self.task = nil
+                self.installationLock?.close()
+                self.installationLock = nil
+                onExit(finished.terminationStatus)
+            }
         }
         self.task = process
         do {
             try process.run()
         } catch {
+            out.fileHandleForReading.readabilityHandler = nil
+            err.fileHandleForReading.readabilityHandler = nil
+            self.task = nil
+            installationLock?.close()
+            installationLock = nil
             onEvent(.fail(key: "start", title: "启动安装程序",
                           error: "起不来安装程序(\(error.localizedDescription))。这份安装包可能是坏的,重新下一份。",
                           tail: []))
@@ -123,13 +160,13 @@ final class ProcessKernel: Kernel {
     }
 
     func cancel() {
-        task?.terminate()
-        task = nil
+        // An in-flight install is allowed to reach its normal process exit.
+        // The window owns the deferred-exit request; do not kill the parent of active writes.
     }
 
     /// 按行读一个管道。**不用 `availableData` 一把读完** —— npm 那步要跑几分钟,
     /// 一把读完等于进度条在那几分钟里一动不动。
-    private func readLines(from pipe: Pipe, onLine: @escaping (String) -> Void) {
+    private func readLines(from pipe: Pipe, onEnd: @escaping () -> Void, onLine: @escaping (String) -> Void) {
         var pending = Data()
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let chunk = handle.availableData
@@ -138,6 +175,7 @@ final class ProcessKernel: Kernel {
                     DispatchQueue.main.async { onLine(rest) }
                 }
                 handle.readabilityHandler = nil
+                onEnd()
                 return
             }
             pending.append(chunk)
@@ -226,4 +264,64 @@ final class FakeKernel: Kernel {
     }
 
     func cancel() { cancelled = true }
+}
+
+/// User-facing recovery instructions are selected only from recognized failure evidence.
+/// Raw diagnostics stay in the installation log, not in the normal installation screen.
+enum InstallerFailurePresentation {
+    static func canRetry(code: String?) -> Bool {
+        code != "INSTALLER_RECOVERY_MANUAL" && code != "INSTALLER_OLDER" && code != "INSTALLER_VERSION_UNKNOWN"
+    }
+    static func message(error: String, tail: [String], code: String? = nil) -> String {
+        if code == "INSTALLER_RECOVERY_MANUAL" {
+            return "自动处理未能完成，已停止继续修改。请点击「查看问题信息」，保存后通过「联系支持」发给我们，无需反复重试。"
+        }
+        let evidence = ([error] + tail).joined(separator: "\n")
+        if evidence.contains("INSTALLER_OLDER") { return "这份安装包比当前版本更早，已停止覆盖。请打开现有工作台，或使用最新安装包。" }
+        if evidence.contains("INSTALLER_VERSION_UNKNOWN") { return "暂时无法确认安装版本，已停止覆盖。请使用完整的最新安装包；若仍失败，请联系支持。" }
+        if evidence.contains("INSTALLER_BUSY") {
+            return "另一项安装可能仍在进行，或当前无法开始安装。请先查看已打开的安装窗口；若没有，请查看问题信息并联系支持。"
+        }
+        if evidence.contains("ENOSPC") || evidence.contains("No space left on device") {
+            return "电脑的可用空间不足。请腾出磁盘空间后，点击「继续安装」。已完成的步骤会保留。"
+        }
+        if evidence.contains("ENOTFOUND") || evidence.contains("ENETUNREACH") || evidence.contains("EAI_AGAIN") {
+            return "暂时连不上下载服务。请确认网络可以正常上网后，点击「继续安装」；若仍未恢复，请稍后再试。"
+        }
+        return "请点击「继续安装」再试一次。如果仍未成功，点击「查看问题信息」并选择「保存问题信息」，再通过「联系支持」把问题发给我们。"
+    }
+}
+
+/// Closed vocabulary: backend notes and unknown keys never become visible diagnostics.
+enum InstallerProgressPresentation {
+    static func title(_ key: String) -> String {
+        switch key {
+        case "node", "runtime", "profile": return "正在准备工作台"
+        case "work_repo": return "正在准备工作目录"
+        case "scripts", "launchd": return "正在设置工作台启动方式"
+        case "butler": return "正在准备事务官"
+        case "worker", "livekit": return "正在准备通话功能"
+        case "shell": return "正在安装工作台应用"
+        case "desktop": return "正在准备桌面布局"
+        case "opening": return "打开工作台"
+        default: return "正在安装工作台"
+        }
+    }
+}
+
+enum InstallerProblemSummary {
+    static func make(id: String, date: Date, version: String, system: String, step: String, message: String) -> String {
+        let time = ISO8601DateFormatter().string(from: date)
+        return """
+        工作台安装与启动问题
+        问题编号：\(id)
+        发生时间：\(time)（UTC）
+        安装包版本：\(version)
+        系统：\(system)
+        失败步骤：\(InstallerProgressPresentation.title(step))
+        问题说明：\(message)
+        自动处理与回退：未确认
+        支持邮箱：Qzzz00@gmail.com
+        """
+    }
 }

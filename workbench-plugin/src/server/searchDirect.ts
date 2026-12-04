@@ -19,7 +19,7 @@ export const SEARCH_NOT_CONFIGURED = `搜索没配:${NO_RELAY_NOTE},也没填博
 
 const SEARCH_TIMEOUT_MS = 12_000
 
-export type FeedSearch = (query: string, count: number) => Promise<{ ok: true, results: SearchResult[] } | { ok: false, error: string }>
+export type FeedSearch = ((query: string, count: number) => Promise<{ ok: true, results: SearchResult[] } | { ok: false, error: string }>) & { configured(): Promise<boolean> }
 
 function nonEmpty(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
@@ -97,16 +97,21 @@ export function createFeedSearch(deps: { modelFile: string, credentialFile: stri
     catch { return { ok: false, error: '搜索服务回了一段读不懂的内容' } }
   }
 
-  return async (query, count) => {
+  async function route() {
     const own = (await loadCredentials(deps.credentialFile)).bocha
-    if (own !== undefined) return await direct(own, query, count)
-    /**
-     * 直接读 model.json,不经 `modelService.endpoint()` —— endpoint() 在「用自己的 DeepSeek Key」那档回的是
-     * api.deepseek.com,那底下没有搜索;设备令牌与「他选了哪家模型」本来就是两件事。
-     */
+    if (own !== undefined) return { kind: 'direct' as const, key: own }
+    // 搜索凭据与当前选择的模型无关。
     const config = await loadModelConfig(deps.modelFile)
-    if (!relayConfigured(config)) return { ok: false, error: SEARCH_NOT_CONFIGURED }
-    if (config.relay_token === undefined) return { ok: false, error: '这台机器还没领到服务凭证,资讯搜不了' }
-    return await viaRelay(config.relay_url, config.relay_token, query, count)
+    if (!relayConfigured(config)) return { kind: 'missing' as const, error: SEARCH_NOT_CONFIGURED }
+    if (config.relay_token === undefined) return { kind: 'missing' as const, error: '这台机器还没领到服务凭证,资讯搜不了' }
+    return { kind: 'relay' as const, url: config.relay_url, token: config.relay_token }
   }
+
+  const search = async (query: string, count: number): ReturnType<FeedSearch> => {
+    const selected = await route()
+    if (selected.kind === 'direct') return await direct(selected.key, query, count)
+    if (selected.kind === 'relay') return await viaRelay(selected.url, selected.token, query, count)
+    return { ok: false, error: selected.error }
+  }
+  return Object.assign(search, { configured: async () => (await route()).kind !== 'missing' })
 }

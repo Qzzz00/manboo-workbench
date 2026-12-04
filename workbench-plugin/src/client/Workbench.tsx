@@ -9,7 +9,7 @@ import { ProjectZone } from './ProjectZone.tsx'
 import { QuotaPanel } from './QuotaPanel.tsx'
 import { SettingsDialog } from './SettingsDialog.tsx'
 import { SceneBar } from './SceneBar.tsx'
-import { inShellApp, isTopFrame, notifyShellReady } from './shell.ts'
+import { inShellApp, isTopFrame, notifyShellReady, installSurfaceReady } from './shell.ts'
 import { installFileDropGuard } from './fileDropGuard.ts'
 import { Butler } from './Butler.tsx'
 import { TopBar } from './TopBar.tsx'
@@ -40,7 +40,6 @@ import { quotaAgentIds, quotaCells, quotaSummaryLine } from './quotaCells.ts'
 // 每个区域单独解锁(2026-09-17)。这个文件只借两样东西:顶部状态点的清单,以及解锁卡按钮的去处。
 import { type UnlockTarget } from './areaUnlock.ts'
 // DeepSeek 那张解锁卡上「用我们的服务(推荐)」那一颗(2026-09-21):就地切,不跳设置。
-import { switchModelMode } from './model.ts'
 // 「点一下,工作台帮你接上」(2026-09-17):解锁卡上那颗按钮弹出来的小确认框。
 import { HooksApplyDialog } from './HooksApplyDialog.tsx'
 import { ConnectAllDialog } from './ConnectAllDialog.tsx'
@@ -73,7 +72,7 @@ import { setupRequestedIn } from './setup/steps.ts'
 import { AccountScreen } from './account/AccountScreen.tsx'
 import { probeAccount, type AccountProbe } from './account/accountApi.ts'
 import { FirstRunFlow } from './firstrun/FirstRunFlow.tsx'
-import { fetchFirstRun, markFirstRunDone } from './firstrun/firstRunApi.ts'
+import { fetchOnboardingDetail, fetchFirstRun, markFirstRunDone } from './firstrun/firstRunApi.ts'
 // 首次安装后的整屏密钥引导(2026-11-11):判定在 apiKeyGate.ts(纯函数、有单测),这里接状态与放行。
 import { ApiKeySetupGate } from './ApiKeySetupGate.tsx'
 import { needApiKeySetup } from './apiKeyGate.ts'
@@ -333,6 +332,12 @@ function WorkbenchOverlayInner({
    * 首次流程(引导入口)要不要出现。undefined = 还没问到 / 不适用。
    * 真相是 app.json 的 `first_run_done_at`,只在**登录之后**问一次。
    */
+  const [acquaintanceSession, setAcquaintanceSession] = useState<string | undefined>()
+  const [acquaintanceRouteError, setAcquaintanceRouteError] = useState(false)
+  const resumeAcquaintance = (id: string) => {
+    setAcquaintanceRouteError(false)
+    try { openSession(id) } catch { setAcquaintanceRouteError(true) }
+  }
   const [firstRunNeeded, setFirstRunNeeded] = useState<boolean | undefined>(undefined)
   /**
    * 首次安装密钥引导(2026-11-11):`GET /credentials` 的真相(只回「配了没有」,只留布尔)。
@@ -1139,6 +1144,15 @@ function WorkbenchOverlayInner({
    * 下面槽体元素整个没挂载(slotBodyRef 为空),上报 effect 的 measureSlotRect 量不到东西
    * 就自己噤声了 —— 不是"另外又加了一道开关",是本来就发不出来。详见交接文档第三节。
    */
+  useEffect(() => {
+    if (firstRunNeeded !== false) return
+    let active = true
+    void fetchOnboardingDetail(feed.baseUrl, serviceFetch).then(view => {
+      if (active && view.acquaintance?.workspace_entered_at && view.session_id) setAcquaintanceSession(view.session_id)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [firstRunNeeded, feed.baseUrl, serviceFetch])
+
   const windowMode = decideWindowMode({ account, firstRunNeeded, apiKeyGateNeeded })
   /** 上一次**真的发出去**的那一档(undefined = 还没发过)。 */
   const sentWindowModeRef = useRef<ShellWindowMode | undefined>(undefined)
@@ -1556,19 +1570,11 @@ function WorkbenchOverlayInner({
      * 头上那条老规矩。别的几颗键不带,那时清掉上一次的落点,照旧开在默认那一组。
      */
     setSettingsAt(at)
-    if (target === 'settings' || target === 'model') setSettingsOpen(true)
-    /**
-     * 「用我们的服务(推荐)」(2026-09-21,DeepSeek 那一格)。**就地切,不跳设置** ——
-     * 他登录过了的话这本来就是一键的事,把他送进设置里再让他找一个单选框,
-     * 等于把"一键"说成了一句空话。
-     *
-     * 切完没 `ready`(没登录 / 中转还没给凭证)才把设置打开:那一节里有「还没接上」
-     * 与「重新接一次」,他在那儿看得见到底卡在哪。**不弹一个自己编的错误框**。
-     */
-    else if (target === 'relay') {
-      void switchModelMode(feed.baseUrl, 'relay', serviceFetch ?? fetch)
-        .then((result) => { if (!result.status.ready) setSettingsOpen(true) })
-        .catch(() => setSettingsOpen(true))
+    if (target === 'settings') setSettingsOpen(true)
+    else if (target === 'model' || target === 'relay') {
+      // 所有连接入口都先展示来源与费用，再验证；不从额度卡直接改变当前服务。
+      setSettingsAt({ group: 'agents', row: 'model' })
+      setSettingsOpen(true)
     }
     // 代写只有 Claude / Codex 两家有(别家没有钩子这回事),那张表里也只给了这两家。
     else if (target === 'apply' && (client === 'claude' || client === 'codex')) setHooksApplyFor(client)
@@ -1894,9 +1900,15 @@ function WorkbenchOverlayInner({
    * 早退发生在**所有 hook 都跑完之后**(React 的 hook 规则):轮询照旧在跑,登录完不用刷新页面。
    * `account` 还没问到时照旧显示工作台 —— 见上面那个 useState 的注释。
    */
+  const installationReady = installSurfaceReady({
+    loaded: feed.loaded, stale: feed.state.stale === true, accountKnown: account !== undefined,
+    loginRequired: account?.enabled === true && !account.view.logged_in,
+    firstRun: account?.enabled === false ? false : firstRunNeeded, phase,
+  })
+
   if (account?.enabled === true && !account.view.logged_in) {
     return (
-      <main className="ben-wb" aria-label={WORKBENCH_TITLE}>
+      <main className="ben-wb" aria-label={WORKBENCH_TITLE} data-install-ready={installationReady ? "true" : undefined}>
         <style>{STYLE}</style>
         <WindowDragHandle />
         <AccountScreen
@@ -1946,7 +1958,7 @@ function WorkbenchOverlayInner({
    */
   if (startupNoticeNeeded) {
     return (
-      <main className="ben-wb" aria-label={WORKBENCH_TITLE}>
+      <main className="ben-wb" aria-label={WORKBENCH_TITLE} data-install-ready={installationReady ? "true" : undefined}>
         <style>{STYLE}</style>
         <WindowDragHandle />
         <ApiKeyStartupNotice
@@ -1959,7 +1971,7 @@ function WorkbenchOverlayInner({
 
   if (firstRunNeeded === true) {
     return (
-      <main className="ben-wb" aria-label={WORKBENCH_TITLE}>
+      <main className="ben-wb" aria-label={WORKBENCH_TITLE} data-install-ready={installationReady ? "true" : undefined}>
         <style>{STYLE}</style>
         <WindowDragHandle />
         <MeNameProvider name={feed.state.me?.name}>
@@ -1967,11 +1979,16 @@ function WorkbenchOverlayInner({
             baseUrl={feed.baseUrl}
             {...(serviceFetch === undefined ? {} : { fetchImpl: serviceFetch })}
             state={feed.state}
+            accountMode={account?.enabled ? account.view.on_server ? 'cloud' : 'local' : 'unknown'}
             // 启动弹窗带过来的:直接落「配置模型与 AI 来源」那一屏(图二),不先显示图一。
             {...(startAtConfig ? { initialStep: 'config' as const } : {})}
-            onDone={() => {
+            onDone={sessionId => {
               setFirstRunNeeded(false)
               setStartAtConfig(false)
+              if (sessionId) {
+                setAcquaintanceSession(sessionId)
+                resumeAcquaintance(sessionId)
+              }
               // 图二里若真把 Key 填上了,首页那条「还没配 AI 来源」也要跟着消掉。
               void fetchCredentialStatus(feed.baseUrl, serviceFetch ?? fetch).then(setCredentialStatus)
             }}
@@ -1992,15 +2009,16 @@ function WorkbenchOverlayInner({
       <>
         <WindowDragHandle />
         <ApiKeySetupGate
-        baseUrl={feed.baseUrl}
-        {...(serviceFetch === undefined ? {} : { fetchImpl: serviceFetch })}
-        // 从首页「配置 AI 来源」回来时,外链已经打开过,直接落第 3 步贴 Key。
-        {...(apiKeyReentry ? { initialStep: 'paste' as const } : {})}
-        onSaved={() => {
-          setApiKeyReentry(false)
-          void fetchCredentialStatus(feed.baseUrl, serviceFetch ?? fetch).then(setCredentialStatus)
-        }}
-        onSkip={() => setApiKeySkipped(true)}
+          baseUrl={feed.baseUrl}
+          installationReady={installationReady}
+          {...(serviceFetch === undefined ? {} : { fetchImpl: serviceFetch })}
+          // 从首页「配置 AI 来源」回来时,外链已经打开过,直接落第 3 步贴 Key。
+          {...(apiKeyReentry ? { initialStep: 'paste' as const } : {})}
+          onSaved={() => {
+            setApiKeyReentry(false)
+            void fetchCredentialStatus(feed.baseUrl, serviceFetch ?? fetch).then(setCredentialStatus)
+          }}
+          onSkip={() => setApiKeySkipped(true)}
         />
       </>
     )
@@ -2564,6 +2582,7 @@ function WorkbenchOverlayInner({
     <main
       className="ben-wb"
       aria-label={WORKBENCH_TITLE}
+      data-install-ready={installationReady ? "true" : undefined}
       data-pure={pureMode}
       data-orientation={orientation}
       // 哪一套布局(2026-10-04,运营同学那套黑紫皮肤合入时加的那条接缝)。
@@ -2594,6 +2613,10 @@ function WorkbenchOverlayInner({
       */}
       {userLayerSkin !== undefined && <style>{userLayerSkin}</style>}
       <div className="ben-wb__inner">
+        {acquaintanceSession && <div className="ben-wb__firstrun-row" aria-label="接着刚才的工作">
+          <button type="button" className="ben-wb__firstrun-alt" onClick={() => resumeAcquaintance(acquaintanceSession)}>继续刚才的对话</button>
+          {acquaintanceRouteError && <p role="alert">对话暂时没能打开，内容已保留，可以再试一次。</p>}
+        </div>}
         {/* 2026-09-25(卡 TB,维护者「顶部空隙难受」):**页头那一行整块没了**。
             原来这里是 22px 的「工作台」+ 副标题 + 右上角两颗键,上面还压着壳自己的窗口标题栏,
             顶上白白叠两三层。现在壳的标题栏透明(workbench-app/Sources/TitleBar.swift),下面这条

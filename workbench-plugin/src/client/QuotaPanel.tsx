@@ -1,3 +1,4 @@
+import { fetchModelStatus, modelSourceLine } from './model.ts'
 /**
  * 余额 / 额度面板 —— 独立模块(Ben 反馈:不该和消耗数据挤同一块区域)。
  *
@@ -5,7 +6,7 @@
  * **展示台代码一个字节没动**;取数在 client/quotaCells.ts(同样是复制)。
  * 数据源本来就是同一套服务——工作台 /state 的 quota 字段,展示台也是从这里读的。
  */
-import { useMemo } from 'react'
+import { useMemo, useEffect, useState } from 'react'
 import type { AgentId, AgentQuotaView, ClientsView, DeepSeekPeakView, QuotaEntry, QuotaStaleFix } from '../protocol.ts'
 // 老四格之外的那几家(2026-09-25,卡 O):Muse、Manus、豆包……每家三格之一(有数 / 不限 / 没接上:原因)。
 import { AgentQuotaCells, extraQuotas } from './AgentQuotaCells.tsx'
@@ -87,11 +88,19 @@ export interface QuotaPanelProps {
 }
 
 export function QuotaPanel({ quota, now, peak, clients, modelMode, relayConfigured, onUnlock, empty, onEmptyAction, agentQuota, agents, baseUrl, fetchImpl }: QuotaPanelProps) {
+  const [source, setSource] = useState('')
+  useEffect(() => {
+    if (!baseUrl) return
+    let active = true
+    const refresh = () => { void fetchModelStatus(baseUrl, fetchImpl).then(status => { if (active) setSource(modelSourceLine(status)) }) }
+    refresh(); window.addEventListener('manboo-model-changed', refresh)
+    return () => { active = false; window.removeEventListener('manboo-model-changed', refresh) }
+  }, [baseUrl, fetchImpl, modelMode])
   const areas = useMemo(() => {
     const at = new Date(now)
     // agentQuota 也进来(2026-09-26,卡 QS):老四格这一轮取不到数时,照服务端那一格说
     // 「上次读到的是 62% · 昨晚 20:42 读到的」,而不是「未接入」。
-    const cells = quotaCells(quota, {}, Number.isNaN(at.getTime()) ? new Date() : at, peak, agentQuota, agents)
+    const cells = quotaCells(quota, {}, Number.isNaN(at.getTime()) ? new Date() : at, modelMode === 'relay' ? undefined : peak, agentQuota, agents)
     return quotaAreas(cells, clients, quota, modelMode, relayConfigured)
   }, [quota, now, peak, clients, modelMode, relayConfigured, agentQuota, agents])
   // 「已接上 N 家」只数有额度的那几家(2026-09-25):DeepSeek 的状态从 quota / model_mode 现算。
@@ -141,6 +150,7 @@ export function QuotaPanel({ quota, now, peak, clients, modelMode, relayConfigur
     // 老四格一家都没接上时只留一句话;其余几家(豆包「不限」、Muse / Manus 各自的原因)照画 —— 每家都要有一行。
     return (
       <div className="ben-wb__scroll">
+      {source && <p className="ben-wb__usage-qscale">{source}</p>}
         <EmptyState view={empty} {...(onEmptyAction === undefined ? {} : { onAction: onEmptyAction })} />
         {extraCells !== null && <div className="ben-wb__usage-quotagrid" role="list" aria-label="其余几家的额度">{extraCells}</div>}
       </div>
@@ -149,6 +159,8 @@ export function QuotaPanel({ quota, now, peak, clients, modelMode, relayConfigur
 
   return (
     <div className="ben-wb__scroll">
+      {source && <p className="ben-wb__usage-qscale">{source}</p>}
+      <p className="ben-wb__usage-qscale">其他工具各用自己的额度，不代表事务官正在使用它们。</p>
       <UnlockHint
         progress={progress}
         // 「全部接上」(2026-09-25):Claude、Codex 一次看、一次点。去处照旧交给 onUnlock 那张表。

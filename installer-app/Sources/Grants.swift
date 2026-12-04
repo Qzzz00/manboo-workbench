@@ -14,7 +14,7 @@ import AppKit
 ///
 /// 壳被这么拉起来时不建窗口、不连 8791,只发起那一问,并把结果写进
 /// `~/.dsh/workbench/grants.json`(格式由壳那侧 `GrantMode.swift` 定,有用例)。
-/// 这边**每秒读一次那份文件**,翻了就把那一行画成「已完成」。
+/// 安装器回到前台时主动查询，使用本次查询独立的结果，避免旧记录误报。
 ///
 /// 用 `open` 而不是直接起那个二进制:`open` 走的是 launchd,壳的父进程就不是安装器了 ——
 /// TCC 那边不会把「安装工作台」算成这一问的「负责进程」。
@@ -31,8 +31,8 @@ enum InstallerGrant: String, CaseIterable {
 
     var why: String {
         switch self {
-        case .accessibility: return "替你摆窗口、把你拖进来的窗口认下来、把你说的话送进各家 AI —— 这几件都要它。"
-        case .notifications: return "事务官有话问你、或者要你点个头的时候,弹一条提醒给你。"
+        case .accessibility: return "用于操作其他应用，例如调整窗口、输入文字。"
+        case .notifications: return "需要你确认或工作有进展时，发送系统提醒。"
         }
     }
 
@@ -116,3 +116,34 @@ let firewallNote = """
 系统防火墙开着的话,会问一次要不要允许「livekit-server」接受传入连接 —— 点「允许」。\
 那是工作台的本机通话服务:手机和听筒在家要连它。
 """
+
+extension InstallerGrantStatus {
+    /// Query-specific result files prevent old grant records and late responses being reused.
+    static func check(shellApp: String, completion: @escaping ([InstallerGrant: InstallerGrantState]?) -> Void) {
+        let query = UUID().uuidString
+        let resultPath = NSHomeDirectory() + "/.dsh/workbench/grant-check-" + query + ".json"
+        DispatchQueue.global().async {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            let deadline = Date().addingTimeInterval(5)
+            task.arguments = ["-n", "-a", shellApp, "--args", "--grant-check", "--grant-query", query, "--grant-query-expires", String(deadline.timeIntervalSince1970)]
+            task.standardOutput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            var answer: [InstallerGrant: InstallerGrantState]?
+            do {
+                try task.run()
+                while Date() < deadline {
+                    if let data = FileManager.default.contents(atPath: resultPath) {
+                        answer = decode(data)
+                        break
+                    }
+                    if !task.isRunning && task.terminationStatus != 0 { break }
+                    Thread.sleep(forTimeInterval: 0.1)
+                }
+            } catch { answer = nil }
+            try? FileManager.default.removeItem(atPath: resultPath)
+            let result = answer
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+}

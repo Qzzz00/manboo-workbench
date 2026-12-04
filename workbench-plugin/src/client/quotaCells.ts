@@ -108,6 +108,7 @@ const NAMES: Record<AgentId, string> = {
   claude: 'Claude',
   codex: 'Codex',
   kimi: 'Kimi',
+  gemini: 'Gemini',
 }
 
 /** 窗口名在格里怎么写(评审页 0cf75042「5时 / 周」);服务端给的是 `5h`,手机与派活那句照旧用它。 */

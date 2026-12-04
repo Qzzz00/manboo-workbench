@@ -121,6 +121,7 @@ describe('采集器:什么算「额度见底」(quotaExhausted)', () => {
         claude: { kind: 'unknown' },
         codex: { kind: 'unknown' },
         kimi: { kind: 'unknown' },
+        gemini: { kind: 'unknown' },
       },
     }))
     const collector = startQuotaCollector({ service, collect, intervalMs: 0, readCredentials: async () => ({}) })

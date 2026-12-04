@@ -116,6 +116,7 @@ describe('startQuotaCollector 与 statusLine 的分工', () => {
     codex: { kind: 'unknown' as const },
     kimi: { kind: 'unknown' as const },
     claude: { kind: 'unknown' as const },
+    gemini: { kind: 'unknown' as const },
   }
 
   it('四家都写，claude 也在内 —— 桌面端从不触发 statusLine，只等推送那一格会常年空着', async () => {

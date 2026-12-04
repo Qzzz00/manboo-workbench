@@ -284,7 +284,7 @@ export async function connectAllApply(
 
 // ———————————————— 四家接没接上(只读,给球下面那张卡与引导落地的预览用) ————————————————
 
-const PROVIDER_LABELS: Readonly<Record<AgentId, string>> = { dsh: 'DeepSeek', claude: 'Claude', codex: 'Codex', kimi: 'Kimi' }
+const PROVIDER_LABELS: Readonly<Record<AgentId, string>> = { dsh: 'DeepSeek', claude: 'Claude', codex: 'Codex', kimi: 'Kimi', gemini: 'Gemini' }
 
 /** DeepSeek 没接时那一步。与额度面板那张解锁卡是同一件事(两条路随他挑)。 */
 export const DEEPSEEK_SETUP_HOW = '去设置 → 模型服务,二选一:用工作台提供的服务(不用填任何东西),或者填你自己的 DeepSeek Key。'

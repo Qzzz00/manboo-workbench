@@ -228,6 +228,7 @@ import { createDeskService, defaultDeskFile } from './server/opsDesk.ts'
 import { createActivityLedger } from './server/activityLedger.ts'
 import { createCodexRolloutClaims, startCodexHistoryFeed, type CodexHistoryFeed } from './server/codexHistoryFeed.ts'
 import { CLAUDE_DESKTOP_BUNDLE, CLAUDE_WATCH_PROJECT, createClaudeMacWatch, type ClaudeMacWatch } from './server/claudeMacWatch.ts'
+import { startGeminiAntigravFeed, type GeminiAntigravFeed } from './server/geminiAntigravFeed.ts'
 import { createHighlightService } from './server/highlight.ts'
 import { createDshSessionFeed, type DshEventLike, type DshSessionFeed } from './server/dshSessionFeed.ts'
 import { createButlerLifecycle } from './server/butlerLifecycle.ts'
@@ -337,6 +338,8 @@ let codexSessionFeed: CodexSessionFeed | undefined
 let codexHistoryFeed: CodexHistoryFeed | undefined
 /** Claude 心跳的 Mac 侧探测(2026-11-30 第五回合补充):读 Claude 桌面 App 的窗口状态,代它报心跳。 */
 let claudeMacWatch: ClaudeMacWatch | undefined
+/** Gemini 反重力数据源(conversation_summaries.db;2026-12-04)。 */
+let geminiAntigravFeed: GeminiAntigravFeed | undefined
 let kimiSessionFeed: KimiSessionFeed | undefined
 let dshSessionFeed: DshSessionFeed | undefined
 /** Agent 登记表那个跑腿的(2026-09-25,卡 Q)。卸载插件时要停掉它的节拍。 */
@@ -4080,6 +4083,7 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
       codexSessionFeed?.reconcile()
       // 新库那一路同款请求驱动 + 限频(第五回合 ①;内部 5 秒一次,不是常驻轮询)。
       void codexHistoryFeed?.refresh()
+      void geminiAntigravFeed?.refresh()
     },
     claudeRecover: () => { claudeRecover.recover() },
     // 「在等你」(卡 T):同款请求驱动 + 限频;答了往哪送、「去回答」。
@@ -4396,6 +4400,18 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     resolveProject: cwd => resolveCodexProject(cwd, { gitCommonRoot, projectNameForRoot }),
     claimedByRollout: codexRolloutClaims.has,
     onReadable: () => { service.noteSourceReadable('codex') },
+    applyEvent: (event) => {
+      service.applyEvent(event)
+      pushSnapshot()
+    },
+  })
+
+  // Gemini 反重力数据源(2026-12-04):读 `~/.gemini/antigravity/conversation_summaries.db` 的会话总表。
+  // 只读、只取状态 / 时间 / 标题级元数据;读通了就算 Gemini 接上(空闲也是真状态),读不通「现在」一行如实「读不到」。
+  geminiAntigravFeed = startGeminiAntigravFeed({
+    geminiHome: process.env.GEMINI_HOME ?? `${home}/.gemini`,
+    resolveProject: cwd => resolveCodexProject(cwd, { gitCommonRoot, projectNameForRoot }),
+    onReadable: () => { service.noteSourceReadable('gemini') },
     applyEvent: (event) => {
       service.applyEvent(event)
       pushSnapshot()
@@ -5245,6 +5261,8 @@ export async function dispose(): Promise<void> {
   codexSessionFeed?.stop()
   codexHistoryFeed?.stop()
   codexHistoryFeed = undefined
+  geminiAntigravFeed?.stop()
+  geminiAntigravFeed = undefined
   claudeMacWatch?.stop()
   claudeMacWatch = undefined
   kimiSessionFeed?.stop()

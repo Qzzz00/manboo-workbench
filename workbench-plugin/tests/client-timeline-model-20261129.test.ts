@@ -124,7 +124,7 @@ describe('「现在」一行', () => {
     return { agent, session_id: id, project: '回响实验室', status: 'running', elapsed_sec: 0, unread: false, updated_at: iso(18), ...over } as SessionView
   }
 
-  it('★ Kimi / Codex / Claude / ima 各一格:在干活写在做的事 + 几分钟,读不到写「在跑」;在等你带键;ima 未接入', () => {
+  it('★ Kimi / Codex / Claude / Gemini / ima 各一格:在干活写在做的事 + 几分钟,读不到写「在跑」;在等你带键;ima 未接入', () => {
     const cells = nowCells([
       session('kimi', 'k-1', { elapsed_sec: 12 * 60, activity: { line: '做图', at: iso(18) } }),
       session('codex', 'c-1', { elapsed_sec: 3 * 60 }),
@@ -134,6 +134,7 @@ describe('「现在」一行', () => {
       ['kimi', '做图 12分钟', false],
       ['codex', '在跑 3分钟', false],
       ['claude', '在等你选', true],
+      ['gemini', '空闲', false],
       ['ima', '未接入', false],
     ])
     expect(cells[2]?.askKey).toBe('session:claude/s-9')

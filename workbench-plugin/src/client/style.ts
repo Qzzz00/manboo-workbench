@@ -1276,6 +1276,7 @@ button.ben-wb__orb:hover .ben-wb__orb-ring{opacity:.8}
 .ben-wb__task-who[data-agent=claude]{background:#4a3324;color:#e8a87c}
 .ben-wb__task-who[data-agent=codex]{background:#25402f;color:#7fd1a0}
 .ben-wb__task-who[data-agent=kimi]{background:#3b2b4d;color:#c9a0f0}
+.ben-wb__task-who[data-agent=gemini]{background:#4d4023;color:#f0c96c}
 /* 派活小标(2026-09-21)。底色跟「负责人」那颗徽章拉开:这不是"归谁管",是"此刻在谁手上跑"。
    失败那一档用红边标出来 —— 一屏扫过去要跳得出来(同 data-status 的路子)。 */
 .ben-wb__task-dispatch{padding:1px 7px;border-radius:999px;border:1px solid transparent;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--wb-t4);white-space:nowrap}

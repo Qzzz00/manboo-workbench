@@ -94,6 +94,7 @@ const LABELS: Record<AgentId, string> = {
   claude: 'Claude',
   codex: 'Codex',
   kimi: 'Kimi',
+  gemini: 'Gemini',
 }
 
 export function label(agent: AgentId): string {

@@ -56,13 +56,13 @@ export const TIMELINE_COPY = {
   externalTag: '外部自报',
 } as const
 
-/** 「现在」一行与图例按这个顺序。以后接 Gemini 往这里加一个字(台账的来源表同步加,见 server/activityLedger.ts)。 */
-export const TIMELINE_SOURCES = ['kimi', 'codex', 'claude'] as const
+/** 「现在」一行与图例按这个顺序。以后接别家往这里加一个字(台账的来源表同步加,见 server/activityLedger.ts)。 */
+export const TIMELINE_SOURCES = ['kimi', 'codex', 'claude', 'gemini'] as const
 /** 窗口型来源(没有会话记录文件):不进台账,只能手动补一笔;「现在」一行写「未接入」。 */
 export const TIMELINE_WINDOW_SOURCES = ['ima'] as const
 
-/** 各家在时间带上的名字(需求规格原样:Kimi / Codex / Claude / ima)。不认识的来源退回登记表里的名字。 */
-export const TIMELINE_NAMES: Readonly<Record<string, string>> = { kimi: 'Kimi', codex: 'Codex', claude: 'Claude', ima: 'ima' }
+/** 各家在时间带上的名字。不认识的来源退回登记表里的名字。 */
+export const TIMELINE_NAMES: Readonly<Record<string, string>> = { kimi: 'Kimi', codex: 'Codex', claude: 'Claude', gemini: 'Gemini', ima: 'ima' }
 
 /**
  * 各家固定色:与 style.ts 里那一家小名牌(`.ben-wb__task-who[data-agent=…]`)同值,两处要改一起改
@@ -72,6 +72,7 @@ export const TIMELINE_FAMILY: Readonly<Record<string, { bg: string, fg: string }
   claude: { bg: '#4a3324', fg: '#e8a87c' },
   codex: { bg: '#25402f', fg: '#7fd1a0' },
   kimi: { bg: '#3b2b4d', fg: '#c9a0f0' },
+  gemini: { bg: '#4d4023', fg: '#f0c96c' },
 }
 const WINDOW_FAMILY = { bg: 'var(--wb-field)', fg: 'var(--wb-ink)' }
 

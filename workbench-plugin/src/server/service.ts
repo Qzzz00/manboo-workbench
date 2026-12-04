@@ -17,7 +17,7 @@ import type {
   WorkbenchEvent,
   WorkbenchState,
 } from '../protocol.ts'
-import { AGENT_IDS } from '../protocol.ts'
+import { AGENT_IDS, OBSERVED_AGENT_IDS } from '../protocol.ts'
 import type { RingLog, RingSignal } from './ring.ts'
 import { collectRings } from './ring.ts'
 import type { SessionStore } from './sessions.ts'
@@ -137,14 +137,14 @@ export function createWorkbenchService(options: WorkbenchServiceOptions = {}): W
   /** 此刻额度见底的那几家(见 setQuotaExhausted)。 */
   const quotaExhausted = new Set<AgentId>()
   const liveness: Record<AgentId, AgentLiveness> = Object.fromEntries(
-    AGENT_IDS.map(id => [id, { connected: false, online: false }]),
+    [...AGENT_IDS, ...OBSERVED_AGENT_IDS].map(id => [id, { connected: false, online: false }]),
   ) as Record<AgentId, AgentLiveness>
   const quota: Partial<Record<AgentId, QuotaEntry>> = Object.fromEntries(
     AGENT_IDS.map(id => [id, { kind: 'unknown' } satisfies QuotaEntry]),
   ) as Partial<Record<AgentId, QuotaEntry>>
 
   function agentViews(views: readonly SessionView[]): AgentView[] {
-    return AGENT_IDS.map((id): AgentView => {
+    return [...AGENT_IDS, ...OBSERVED_AGENT_IDS].map((id): AgentView => {
       const mine = views.filter(view => view.agent === id)
       return {
         id,

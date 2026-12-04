@@ -86,8 +86,8 @@ describe('台账只记他在 Claude / Codex / Kimi 窗口里的会话', () => {
     expect(body.ongoing).toEqual([expect.objectContaining({ source: 'kimi', session_id: 'k-9', activity: '跑整包' })])
   })
 
-  it('来源表就是这三家(Gemini 本期不接,结构预留:以后加一个字)', () => {
-    expect([...ACTIVITY_SESSION_SOURCES].sort()).toEqual(['claude', 'codex', 'kimi'])
+  it('来源表就是这四家(2026-12-04 接 Gemini 反重力:加一个字)', () => {
+    expect([...ACTIVITY_SESSION_SOURCES].sort()).toEqual(['claude', 'codex', 'gemini', 'kimi'])
   })
 })
 

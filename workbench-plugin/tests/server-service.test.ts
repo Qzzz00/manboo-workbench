@@ -17,11 +17,11 @@ function bench(start = T0) {
 }
 
 describe('createWorkbenchService', () => {
-  it('四家来源都出现在快照里，没接入过的标 connected:false 而不是留白', () => {
+  it('五家来源都出现在快照里(2026-12-04 加 Gemini 只观察),没接入过的标 connected:false 而不是留白', () => {
     const { service } = bench()
 
     const { agents } = service.getState()
-    expect(agents.map(a => a.id)).toEqual(['dsh', 'claude', 'codex', 'kimi'])
+    expect(agents.map(a => a.id)).toEqual(['dsh', 'claude', 'codex', 'kimi', 'gemini'])
     expect(agents.every(a => !a.connected && !a.online)).toBe(true)
   })
 

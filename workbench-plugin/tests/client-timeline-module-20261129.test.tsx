@@ -193,7 +193,7 @@ describe('「现在」一行', () => {
     await rows(2)
     const now = screen.getByRole('group', { name: TIMELINE_COPY.now })
     const cells = [...now.querySelectorAll('.ben-wb__tl-now-cell')].map(one => one.textContent)
-    expect(cells).toEqual(['Kimi·做图 12分钟', 'Codex·在跑 3分钟', 'Claude·在等你选', 'ima·未接入'])
+    expect(cells).toEqual(['Kimi·做图 12分钟', 'Codex·在跑 3分钟', 'Claude·在等你选', 'Gemini·空闲', 'ima·未接入'])
   })
 
   it('★ 在等你给红点(只有它一个);点开 = 悬浮窗里那张「等你确认」(带那一张的键)', async () => {
@@ -222,7 +222,7 @@ describe('「现在」一行', () => {
     paint({ state: workbenchState({ sessions: [], agents } as unknown as Partial<WorkbenchState>), ongoing })
     await waitFor(() => {
       const cells = [...document.querySelectorAll('.ben-wb__tl-now-cell')].map(one => one.textContent)
-      expect(cells).toEqual(['Kimi·修时间带 12分钟 · 共2条', 'Codex·读不到', 'Claude·读不到', 'ima·未接入'])
+      expect(cells).toEqual(['Kimi·修时间带 12分钟 · 共2条', 'Codex·读不到', 'Claude·读不到', 'Gemini·读不到', 'ima·未接入'])
     })
   })
 

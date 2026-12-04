@@ -8,10 +8,16 @@
 
 import type { ExperimentsView, FirstUseView } from './mainPaths.ts'
 
-/** 会话来源。第一版固定四家，接不上的也要占位以便界面标明"未接入"。 */
-export type AgentId = 'dsh' | 'claude' | 'codex' | 'kimi'
+/** 会话来源。第一版固定四家，接不上的也要占位以便界面标明"未接入"。2026-12-04 起加 gemini(只观察、不指派,见 OBSERVED_AGENT_IDS)。 */
+export type AgentId = 'dsh' | 'claude' | 'codex' | 'kimi' | 'gemini'
 
 export const AGENT_IDS: readonly AgentId[] = ['dsh', 'claude', 'codex', 'kimi']
+
+/**
+ * 只观察、不指派的来源(2026-12-04):gemini(反重力)——工作台读它的会话记录、进台账与时间带,
+ * 但派活的负责人按钮没有它(派不出去)。liveness / /state.agents 按 AGENT_IDS + 这一批拼。
+ */
+export const OBSERVED_AGENT_IDS: readonly AgentId[] = ['gemini']
 
 /**
  * 各家桌面客户端(2026-09-17「每个区域单独解锁」)。

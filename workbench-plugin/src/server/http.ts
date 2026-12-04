@@ -79,7 +79,7 @@ import type {
 } from '../protocol.ts'
 import {
   isCapFamily, isJobKind, DEFAULT_ITEM_BUDGET,
-  AGENT_IDS, DISPATCH_HANDS, LANDSCAPE_MODULE_REGIONS, LANDSCAPE_RAIL_MAX_PCT, LANDSCAPE_RAIL_MIN_PCT,
+  AGENT_IDS, DISPATCH_HANDS, LANDSCAPE_MODULE_REGIONS, LANDSCAPE_RAIL_MAX_PCT, LANDSCAPE_RAIL_MIN_PCT, OBSERVED_AGENT_IDS,
   LANDSCAPE_SIDE_MAX_PCT, LANDSCAPE_SIDE_MIN_PCT,
   LAYOUT_MODULE_IDS, LAYOUT_ORIENTATIONS, MIN_BUTLER_H_PX, MIN_BUTLER_W_PX, ROUTINE_NAMES,
   TASK_PRIORITIES, TASK_STATUSES, WAIT_REASONS, isAgentDispatchFamily, isComposerMode, DISPATCH_FAMILY_TITLES, PERSON_ASSIGNEES,
@@ -6835,13 +6835,13 @@ export async function startWorkbenchServer(
    */
   function shownAgentsOf(base: ReturnType<typeof service.getState>): readonly AgentId[] {
     const installed = installedAgents?.installedIds()
-    if (installed === undefined) return AGENT_IDS
+    if (installed === undefined) return [...AGENT_IDS, ...OBSERVED_AGENT_IDS]
     const extras = new Set<string>(base.sessions.map(one => one.agent))
     try {
       for (const entry of agents?.view().entries ?? []) extras.add(entry.id)
     }
     catch { /* 登记表读不出来只是少一层兜底,不影响探测那一份 */ }
-    return shownAgentIds(AGENT_IDS, installed, extras)
+    return shownAgentIds([...AGENT_IDS, ...OBSERVED_AGENT_IDS], installed, extras)
   }
 
   /**

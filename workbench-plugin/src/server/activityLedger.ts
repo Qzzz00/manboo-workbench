@@ -37,7 +37,7 @@ export const ACTIVITY_BEAT_SEC = 5 * 60
 /** 手动补一笔认的来源(窗口型、没有会话记录文件的那几家)。 */
 export const ACTIVITY_MANUAL_SOURCES = ['ima'] as const
 /** 自动进账的来源(有会话记录文件的那几家)。Gemini 本期不接;以后接往这里加一个字,结构不动。 */
-export const ACTIVITY_SESSION_SOURCES: readonly string[] = ['claude', 'codex', 'kimi']
+export const ACTIVITY_SESSION_SOURCES: readonly string[] = ['claude', 'codex', 'kimi', 'gemini']
 
 /** 外部自报认的来源(会话文件读不到、由它自己报的那几家)。 */
 export const ACTIVITY_EXTERNAL_SOURCES = ['claude'] as const

@@ -159,26 +159,26 @@ The app is distributed as a macOS installer and an Android package, currently in
 
 ### Downloads
 
-Current source version **0.4.193**; desktop targets macOS / Apple Silicon, mobile targets Android. The table below lists the [v0.4.193 Release](https://github.com/Qzzz00/manboo-workbench/releases/tag/v0.4.193) assets. Both macOS installers were rebuilt with this source version; the Android APK is still the 0.4.192 build (not rebuilt in this release, merely attached to the same Release).
+Current source version **0.5.0**; desktop targets macOS / Apple Silicon, mobile targets Android. The table below lists the [v0.5.0 Release](https://github.com/Qzzz00/manboo-workbench/releases/tag/v0.5.0) assets. Both macOS installers were rebuilt with this source version; the Android APK is still the 0.4.192 build (not rebuilt in this release, merely attached to the same Release).
 
 | Platform | Package | Size | Notes |
 | --- | --- | --- | --- |
-| macOS | [Manboo-workbench-0.4.193.dmg](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.4.193/Manboo-workbench-0.4.193.dmg) | 182 MB | Full installer, includes the call worker |
-| macOS | [Manboo-workbench-0.4.193-lite.dmg](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.4.193/Manboo-workbench-0.4.193-lite.dmg) | 104 MB | Slim installer without the call worker; phone calls will not work on the installed machine |
-| Android | [Manboo-app-0.4.192.apk](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.4.193/Manboo-app-0.4.192.apk) | 66 MB | Still 0.4.192; debug-signed; install directly |
+| macOS | [Manboo-workbench-0.5.0.dmg](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.5.0/Manboo-workbench-0.5.0.dmg) | 161 MB | Full installer, includes the call worker |
+| macOS | [Manboo-workbench-0.5.0-lite.dmg](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.5.0/Manboo-workbench-0.5.0-lite.dmg) | 103 MB | Slim installer without the call worker; phone calls will not work on the installed machine |
+| Android | [Manboo-app-0.4.192.apk](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.5.0/Manboo-app-0.4.192.apk) | 66 MB | Still 0.4.192; debug-signed; install directly |
 
 <details>
 <summary>SHA-256 checksums</summary>
 
 ```text
-8533977d216f3b9a416159b4d9ee5c8583d3a4857b635197cda78d0ce6ebbe35  Manboo-workbench-0.4.193.dmg
-059eb0062153eb20215257f38d0697470b023e7a93806aae23f2a5d0fba37a3c  Manboo-workbench-0.4.193-lite.dmg
+70a694156092911f8775d0008ee3f7229acfeb27c28b9fe4021460bd62b6cbac  Manboo-workbench-0.5.0.dmg
+4cfe25908026eaf29d4e80374da2ff31847218afd0804508c3f013c230f98a8c  Manboo-workbench-0.5.0-lite.dmg
 ddbc5bdf0fa60dc35469a43cf10693c52e104822fcb5bc6b7da20e480ce6e21d  Manboo-app-0.4.192.apk
 ```
 
 </details>
 
-The installers are ad-hoc signed and not notarised: on first launch, macOS requires **System Settings → Privacy & Security → Open Anyway**. The binaries are distributed as [v0.4.193 Release assets](https://github.com/Qzzz00/manboo-workbench/releases/tag/v0.4.193), not through Git (`dist/` is in `.gitignore`; GitHub blocks files larger than 100 MiB in a Git repository, while a Release asset may be up to 2 GiB with no limit on total release size or download bandwidth). Verify downloads against the SHA-256 checksums above.
+The installers are ad-hoc signed and not notarised: on first launch, macOS requires **System Settings → Privacy & Security → Open Anyway**. The binaries are distributed as [v0.5.0 Release assets](https://github.com/Qzzz00/manboo-workbench/releases/tag/v0.5.0), not through Git (`dist/` is in `.gitignore`; GitHub blocks files larger than 100 MiB in a Git repository, while a Release asset may be up to 2 GiB with no limit on total release size or download bandwidth). Verify downloads against the SHA-256 checksums above.
 
 Plugin development requires this repository and `deepseek-harness` (the DeepSeek Harness upstream, pinned to tag `dsh-v0.1.7-rc.2`, not upgraded) in the same parent directory. The plugin's `link:` dependencies point directly at upstream source without version constraints, and upstream packages' `main` / `types` point at build output in `lib/` (not committed), so you must install and build upstream first — checking out this repository alone is not enough to install those dependencies.
 

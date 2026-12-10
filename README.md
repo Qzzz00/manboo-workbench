@@ -159,26 +159,26 @@ AI 正在加快写作、设计和开发，人的一天却没有变长。几家 A
 
 ### 下载
 
-当前源码版本 **0.4.193**：桌面端面向 macOS / Apple Silicon，手机端为 Android。下表是 [v0.4.193 Release](https://github.com/Qzzz00/manboo-workbench/releases/tag/v0.4.193) 附件；两个 macOS 安装包随本次源码一同重构建，Android APK 仍是 0.4.192 原件（本次未重构建，只是挂到了同一个 Release 下）。
+当前源码版本 **0.5.0**：桌面端面向 macOS / Apple Silicon，手机端为 Android。下表是 [v0.5.0 Release](https://github.com/Qzzz00/manboo-workbench/releases/tag/v0.5.0) 附件；两个 macOS 安装包随本次源码一同重构建，Android APK 仍是 0.4.192 原件（本次未重构建，只是挂到了同一个 Release 下）。
 
 | 平台 | 安装包 | 大小 | 说明 |
 | --- | --- | --- | --- |
-| macOS | [Manboo-workbench-0.4.193.dmg](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.4.193/Manboo-workbench-0.4.193.dmg) | 182 MB | 完整包，含通话组件 |
-| macOS | [Manboo-workbench-0.4.193-lite.dmg](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.4.193/Manboo-workbench-0.4.193-lite.dmg) | 104 MB | 不含通话组件，装出来的机器手机通话不可用 |
-| Android | [Manboo-app-0.4.192.apk](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.4.193/Manboo-app-0.4.192.apk) | 66 MB | 仍为 0.4.192，debug 签名，可直接安装 |
+| macOS | [Manboo-workbench-0.5.0.dmg](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.5.0/Manboo-workbench-0.5.0.dmg) | 161 MB | 完整包，含通话组件 |
+| macOS | [Manboo-workbench-0.5.0-lite.dmg](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.5.0/Manboo-workbench-0.5.0-lite.dmg) | 103 MB | 不含通话组件，装出来的机器手机通话不可用 |
+| Android | [Manboo-app-0.4.192.apk](https://github.com/Qzzz00/manboo-workbench/releases/download/v0.5.0/Manboo-app-0.4.192.apk) | 66 MB | 仍为 0.4.192，debug 签名，可直接安装 |
 
 <details>
 <summary>SHA-256 校验值</summary>
 
 ```text
-8533977d216f3b9a416159b4d9ee5c8583d3a4857b635197cda78d0ce6ebbe35  Manboo-workbench-0.4.193.dmg
-059eb0062153eb20215257f38d0697470b023e7a93806aae23f2a5d0fba37a3c  Manboo-workbench-0.4.193-lite.dmg
+70a694156092911f8775d0008ee3f7229acfeb27c28b9fe4021460bd62b6cbac  Manboo-workbench-0.5.0.dmg
+4cfe25908026eaf29d4e80374da2ff31847218afd0804508c3f013c230f98a8c  Manboo-workbench-0.5.0-lite.dmg
 ddbc5bdf0fa60dc35469a43cf10693c52e104822fcb5bc6b7da20e480ce6e21d  Manboo-app-0.4.192.apk
 ```
 
 </details>
 
-安装包为 ad-hoc 签名、未公证：macOS 首次打开需到「系统设置 → 隐私与安全性 → 仍要打开」。二进制文件作为 [v0.4.193 Release 附件](https://github.com/Qzzz00/manboo-workbench/releases/tag/v0.4.193) 分发，不进 Git 仓库（`dist/` 在 `.gitignore` 中；GitHub 对仓库内单个文件限制 100 MiB，Release 附件单文件上限为 2 GiB，且不限总大小与下载带宽）。下载后建议对照上面的 SHA-256 校验值。
+安装包为 ad-hoc 签名、未公证：macOS 首次打开需到「系统设置 → 隐私与安全性 → 仍要打开」。二进制文件作为 [v0.5.0 Release 附件](https://github.com/Qzzz00/manboo-workbench/releases/tag/v0.5.0) 分发，不进 Git 仓库（`dist/` 在 `.gitignore` 中；GitHub 对仓库内单个文件限制 100 MiB，Release 附件单文件上限为 2 GiB，且不限总大小与下载带宽）。下载后建议对照上面的 SHA-256 校验值。
 
 插件开发需要将本仓库与 `deepseek-harness`（DeepSeek Harness 上游，锁在标签 `dsh-v0.1.7-rc.2`，不跟随升级）放在同一父目录。插件的 `link:` 依赖直接引用上游源码，不带版本约束；上游各包的 `main` / `types` 指向构建产物 `lib/`（不入库），所以必须先在上游里安装并构建，仅检出本仓库不足以安装这些依赖。
 

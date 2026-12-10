@@ -97,8 +97,11 @@ ${TOKENS_STYLE}
 .ben-wb__onb-orb .ben-wb__particle-a11y{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ben-wb__onb-orb .ben-wb__particle-busy{position:absolute;bottom:0;margin:0;font-size:11px;color:var(--dsw-alias-label-tertiary)}
 .ben-wb__onb-body{width:min(640px,100%);display:flex;flex-direction:column;align-items:center;gap:12px;padding:0 4px}
-.ben-wb__onb[data-step=firstuse] .ben-wb__onb-body,.ben-wb__onb[data-step=config] .ben-wb__onb-body{max-height:50vh;overflow-y:auto;flex-shrink:1;min-height:0}
-.ben-wb__onb[data-layout=chat] .ben-wb__onb-body{flex:1 1 auto;min-height:0}
+.ben-wb__onb[data-step=config] .ben-wb__onb-body{max-height:50vh;overflow-y:auto;flex-shrink:1;min-height:0}
+.ben-wb__firstrun.ben-wb__onb[data-step=firstuse]{overflow:hidden;padding-block:12px;gap:4px}
+.ben-wb__onb[data-step=firstuse] .ben-wb__onb-body{flex:0 1 auto;min-height:0;overflow:hidden;gap:4px}
+/* 矮窗口滚动整个对话舞台，正文、操作和输入框各自保留完整高度。 */
+.ben-wb__onb[data-layout=chat] .ben-wb__onb-body{flex:1 0 auto}
 .ben-wb__onb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .ben-wb__onb .ben-wb__firstrun-step{width:100%;gap:12px}
 .ben-wb__onb .ben-wb__firstrun-ttl{font-size:18px;font-weight:500;line-height:1.6;letter-spacing:-.01em;color:var(--dsw-alias-label-primary)}
@@ -117,7 +120,24 @@ ${TOKENS_STYLE}
 .ben-wb__onb .ben-wb__firstrun-input{padding:9px 12px;font-size:14px;border-radius:10px}
 .ben-wb__onb-field .ben-wb__firstrun-go{border-radius:10px}
 .ben-wb__onb .ben-wb__firstrun-err{padding:0;border:0;background:transparent;font-size:13px;max-width:34em;text-align:center}
-.ben-wb__onb-chat{flex:1 1 auto;min-height:0;height:100%;align-items:center;text-align:center;gap:10px}
+.ben-wb__onb-her.ben-wb__onb-message{width:100%;min-height:0;flex:0 0 auto;animation:none;white-space:normal;text-align:left}
+.ben-wb__onb-actions{flex:none;width:100%;min-width:0}
+.ben-wb__onb-experiences{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,3vw,20px);width:min(100%,420px);margin-top:6px}
+.ben-wb__onb-experiences>div{min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px}
+.ben-wb__onb-experiences button{box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.ben-wb__onb-experiences p{overflow-wrap:anywhere}
+.ben-wb__onb-topic-list,.ben-wb__onb-tool{width:min(100%,420px);display:flex;flex-direction:column;gap:6px;text-align:left;overflow-wrap:anywhere}
+.ben-wb__onb-topic-list label{cursor:pointer}
+.ben-wb__onb-actions .ben-wb__acq-message{max-height:32vh;overflow-y:auto}
+.ben-wb__acq-message{width:100%;max-width:36em;margin-inline:auto;text-align:left;font:inherit;line-height:1.7;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.ben-wb__acq-message :is(p,ul,ol,blockquote,pre,table){margin-block:.65em;max-width:100%}
+.ben-wb__acq-message :is(h1,h2,h3,h4,h5,h6){font-family:inherit;font-weight:600;line-height:1.5;margin:1em 0 .4em}
+.ben-wb__acq-message h1{font-size:1.2em}.ben-wb__acq-message h2{font-size:1.12em}.ben-wb__acq-message :is(h3,h4,h5,h6){font-size:1em}
+.ben-wb__acq-message :is(ul,ol){padding-inline-start:1.5em}
+.ben-wb__acq-message :is(pre,code){white-space:pre-wrap;overflow-wrap:anywhere}
+.ben-wb__acq-message table{table-layout:fixed;width:100%}.ben-wb__acq-message :is(th,td){overflow-wrap:anywhere}
+.ben-wb__acq-message a{color:inherit;text-decoration:underline}
+.ben-wb__onb-chat{flex:1 0 auto;min-width:0;align-items:center;text-align:center;gap:10px}
 .ben-wb__onb-her{margin:0;max-width:34em;font-size:18px;line-height:1.7;letter-spacing:-.01em;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-primary);animation:ben-wb-onb-in .45s ease both}
 @keyframes ben-wb-onb-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .ben-wb__onb-status{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12.5px;color:var(--dsw-alias-label-secondary)}

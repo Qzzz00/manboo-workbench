@@ -23,7 +23,7 @@ describe('球的态', () => {
   it('等模型(回合在跑 / 请求在路上 / 你说完她没回):思考态,状态行「在想…」', () => {
     for (const over of [{ busy: true }, { pending: true }, { waiting: true }]) {
       const view = stageViewOf({ ...quiet, ...over })
-      expect(view).toMatchObject({ cue: 'thinking', mode: 'listening', label: '在想', status: '在想…' })
+      expect(view).toMatchObject({ cue: 'thinking', mode: 'listening', label: '在想', status: '稍等，我想一想。' })
     }
   })
   it('她的字幕刚换:说话态,压过思考与打字', () => {

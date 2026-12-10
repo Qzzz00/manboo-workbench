@@ -129,7 +129,7 @@ export function doorView(door: FirstUseDoor, input: DoorInput = {}): DoorView {
     case 'worker':
       return { door, title: '通话那一块没起来', text: '电话打不进来:到设置 › 体检第 1 步看一眼。', fixes: [{ kind: 'setup', label: '去体检' }] }
     case 'voice':
-      return { door, title: '语音服务没接上', text: '早报出来了,播客没出声:登录工作台账号后语音会自动接上。', fixes: [{ kind: 'model', label: '去接上' }] }
+      return { door, title: '语音服务没接上', text: '语音播客需要单独连接语音服务。', fixes: [{ kind: 'model', label: '去接上' }] }
     case 'news':
       return { door, title: '今天没拉到资讯', text: '网不通,或还没接搜索;连上网再出一份。', fixes: [] }
     case 'other':
@@ -262,7 +262,29 @@ export interface SelfCheckView {
   summary: string
 }
 
+export type FirstUseReadinessState = 'ready' | 'missing' | 'error' | 'unknown'
+export type MorningPartState = 'unconfigured' | 'disabled' | 'not_requested' | 'failed' | 'partial' | 'success' | 'unknown'
+export interface MorningParts {
+  report: MorningPartState
+  aihot: MorningPartState
+  projects: MorningPartState
+  podcast: MorningPartState
+  podcastExternal?: boolean
+}
+
 export interface FirstUseView {
+  readiness?: {
+    model: FirstUseReadinessState
+    morning: FirstUseReadinessState
+    voice: FirstUseReadinessState
+    text_experienced?: boolean
+    morning_parts?: MorningParts
+    podcast_available?: boolean
+    podcast_date?: string
+    podcast_issue?: 'synthesis' | 'script' | 'service' | 'unknown'
+    podcast_enabled?: boolean
+    login_unavailable?: string
+  }
   /** 她答的那一问(不答 / 说「都行」缺席)。 */
   prefer?: MainPath
   /** 那一问答过的时刻(说「都行」也算答过,不再问第二遍)。 */

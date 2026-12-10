@@ -1,7 +1,7 @@
 /**
  * 引导流程的接口(契约见 docs/交接-0915-引导流程后端.md 与 docs/交接-0916-手机粒子共用配置与引导走通.md):
  *   GET  /onboarding                → 全貌(stage / done / plan / answered / recap / askedAt / session_id)
- *   POST /onboarding/session        → 开(或续)引导会话;{ session_id } 或 { note:'会话未开' };已完成 409
+ *   POST /onboarding/session        → 开(或续)引导会话;成功必须有 session_id；创建失败 503；已完成 409（兼容旧版 note 响应）
  *   POST /onboarding/say { text }   → 把用户的一句话排进引导会话;会话没开 / 已结束 409(重新 session)
  *   GET  /onboarding/turns?after=   → 引导回合(user / assistant 文本)+ busy / ended / stage / done
  *   POST /onboarding/restart        → { scope:'all' } 从头来

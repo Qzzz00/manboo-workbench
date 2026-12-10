@@ -264,6 +264,7 @@ export interface RoutinesServiceOptions {
    * 缺席 = 不设门(老调用方与老用例一个字不用改)。
    */
   setupGate?: () => string | undefined
+  morningAllowed?: (trigger: RoutineTrigger) => boolean | Promise<boolean>
   /**
    * 下班例程**第 0 步「收」**(2026-09-26,设计 §二 0):把各家 AI 的记忆拷进 `docs/记忆/来自-<家>/`,
    * 并算出「与 `已并入.md` 相比新增或变了的」那份清单交给事务官(第 5 步由模型并)。
@@ -479,7 +480,7 @@ async function listMarkdown(dir: string, prefix = ''): Promise<string[]> {
  */
 export async function findUserMemoryFile(repo: string): Promise<string | undefined> {
   const names = (await listMarkdown(join(repo, MEMORY_DIR)))
-    .filter(rel => !rel.includes('/') && /^用户-.+\.md$/.test(rel))
+    .filter(rel => !rel.includes('/') && /^用户(?:-.+)?\.md$/.test(rel))
     .sort()
   if (names.length === 0) return undefined
   const picked = names.includes('用户-Ben.md') ? '用户-Ben.md' : names[0] as string
@@ -1016,6 +1017,9 @@ export function createRoutinesService(opts: RoutinesServiceOptions): RoutinesSer
   }
 
   async function run(name: RoutineName, trigger: RoutineTrigger): Promise<{ ok: true, run: RoutineRun } | { ok: false, reason: string }> {
+    if (name === 'morning' && opts.morningAllowed !== undefined && !(await opts.morningAllowed(trigger))) {
+      return { ok: false, reason: '进入工作台后可以生成早报。' }
+    }
     if (running.has(name)) return { ok: false, reason: '这条例程正在跑' }
     const current = deps
     if (current === undefined) return { ok: false, reason: '例程还没接上工作台状态' }

@@ -67,6 +67,7 @@ describe('对话屏', () => {
       if (path === '/onboarding/turns') {
         return ok({ turns: [{ seq: 1, role: 'assistant', text: '我看一下' }], busy: true, ended: false, stage: 'projects', done: false, scan })
       }
+      if (path === '/model') return ok({ mode: 'own', ready: true })
       if (path === '/first-run') return ok({})
       return ok({ stage: 'projects', done: false })
     }) as unknown as typeof fetch

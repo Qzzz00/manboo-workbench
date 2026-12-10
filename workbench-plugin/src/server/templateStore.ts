@@ -183,6 +183,7 @@ export interface TemplateService {
   /** 启动时调一次:把盘上的当前模板 id 读进内存。读不到就是 product。 */
   load: () => Promise<void>
   currentId: () => string
+  canAutoApply: () => Promise<boolean>
   current: () => WorkbenchTemplate
   /** 进 `/state.template` 的那一块。 */
   view: () => TemplateStateView
@@ -547,6 +548,15 @@ export function createTemplateService(opts: TemplateServiceOptions): TemplateSer
     },
 
     currentId: () => currentId,
+    async canAutoApply() {
+      if (!['product', 'ops'].includes(currentId)) return false
+      const layout = await opts.readLayout()
+      if (layout === undefined) return true
+      const current = resolveTemplate(currentId)
+      if (current === undefined) return false
+      return (layout.modules === undefined || JSON.stringify(layout.modules) === JSON.stringify(current.portrait))
+        && (layout.landscape?.modules === undefined || JSON.stringify(layout.landscape.modules) === JSON.stringify(current.landscape))
+    },
     // resolve 认不出(用户层那份被删 / 改坏了)→ 退回 product:认不出时最安全的落点就是现状。
     current: () => resolveTemplate(currentId) ?? PRODUCT_TEMPLATE,
 

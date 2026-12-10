@@ -24,7 +24,7 @@
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -119,6 +119,9 @@ beforeAll(async () => {
   home = join(box, 'home')
   payload = join(box, 'payload')
   mkdirSync(home, { recursive: true })
+  // The installed launcher intentionally replaces PATH; model the bundled Node step.
+  mkdirSync(join(home, '.dsh', 'node', 'bin'), { recursive: true })
+  symlinkSync(process.execPath, join(home, '.dsh', 'node', 'bin', 'node'))
   mkdirSync(join(box, 'logs'), { recursive: true })
 
   // ① payload:照 deploy/build-installer.sh 第 4 节收的那几样(最后一个用例核对两边对得上)。

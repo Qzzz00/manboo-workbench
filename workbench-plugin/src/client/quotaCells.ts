@@ -178,7 +178,7 @@ function peakLine(peak: DeepSeekPeakView | undefined): string | undefined {
   if (peak === undefined) return undefined
   const label = peak.phase === 'peak' ? '高峰' : '低谷'
   const next = peak.next_phase === 'peak' ? '高峰' : '低谷'
-  return `${label} · ${peak.next_switch} 转${next}`
+  return `设定时段：${label} · ${peak.next_switch} 转${next}（非实时价格）`
 }
 
 function cellFor(

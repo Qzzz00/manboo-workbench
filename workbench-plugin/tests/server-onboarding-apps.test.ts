@@ -328,7 +328,7 @@ describe('电脑那条路(DSH 会话的第一条消息)', () => {
   it('在 ④ 习惯开/续会话时,消息里也带「扫到装了哪几家」', async () => {
     const fx = await fixture({ installed: ['claude', 'wechat'] })
     await toHabits(fx.service)
-    const opened = await fx.service.openSession(undefined, 'http://127.0.0.1:8791')
+    const opened = await fx.service.openSession({ open: async () => 'test-session' }, 'http://127.0.0.1:8791')
     expect(opened.ok).toBe(true)
     const message = opened.ok ? opened.first_message : ''
     expect(message).toContain('apps')
@@ -338,7 +338,7 @@ describe('电脑那条路(DSH 会话的第一条消息)', () => {
   it('没扫过就一个名字都不提', async () => {
     const fx = await fixture()
     await toHabits(fx.service)
-    const opened = await fx.service.openSession(undefined, 'http://127.0.0.1:8791')
+    const opened = await fx.service.openSession({ open: async () => 'test-session' }, 'http://127.0.0.1:8791')
     expect(opened.ok && opened.first_message).not.toContain('扫到装了')
   })
 })

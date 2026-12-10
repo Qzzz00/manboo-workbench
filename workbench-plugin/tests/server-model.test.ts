@@ -8,6 +8,7 @@ import type { WorkbenchServer } from '../src/server/http.ts'
 import { startWorkbenchServer } from '../src/server/http.ts'
 import { createWorkbenchService } from '../src/server/service.ts'
 import { createModelService } from '../src/server/modelService.ts'
+import { saveCredential } from '../src/server/credentials.ts'
 
 const started: WorkbenchServer[] = []
 const dirs: string[] = []
@@ -37,7 +38,7 @@ function relayImpl(): typeof fetch {
   }
 }
 
-async function serve(over: { isLoopback?: () => boolean, withModel?: boolean, noRelay?: true } = {}) {
+async function serve(over: { isLoopback?: () => boolean, withModel?: boolean, noRelay?: true, fetchImpl?: typeof fetch, ownKey?: true } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'wb-modelroute-'))
   dirs.push(root)
   const dshHome = join(root, '.dsh')
@@ -45,12 +46,13 @@ async function serve(over: { isLoopback?: () => boolean, withModel?: boolean, no
   await writeFile(join(dshHome, 'settings.yaml'), SETTINGS)
   // 用例跑的是开源缺省(构建不带中转);这里测的是接了中转的那一档,地址写进 model.json(同我们的构建 / 自建中转)。
   if (over.noRelay !== true) await writeFile(join(dshHome, 'workbench', 'model.json'), JSON.stringify({ relay_url: 'https://relay.test' }))
+  if (over.ownKey) await saveCredential(join(dshHome, 'workbench', 'credentials.json'), 'deepseek', 'test-key')
 
   const model = createModelService({
     modelFile: join(dshHome, 'workbench', 'model.json'),
     credentialFile: join(dshHome, 'workbench', 'credentials.json'),
     dshHome,
-    fetchImpl: relayImpl(),
+    fetchImpl: over.fetchImpl ?? relayImpl(),
   })
 
   const server = await startWorkbenchServer({
@@ -202,6 +204,24 @@ describe('PUT /model · own 档自己接的端点(2026-10-23)', () => {
 })
 
 describe('POST /model/try(2026-10-23)', () => {
+  it.each([false, true])('own 探测正常回复=%s；失败也不撤销已保存配置', async (reply) => {
+    const server = await serve({ noRelay: true, ownKey: true, fetchImpl: async (_url, init) => {
+      const request = JSON.parse(String(init?.body))
+      expect(request.thinking).toEqual({ type: 'disabled' })
+      return Response.json({ choices: [{ finish_reason: reply ? 'stop' : 'length', message: { content: reply ? '在。' : '' } }] })
+    } })
+    const saved = await fetch(`${server.url}/model`, {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'own', own_model: 'deepseek-v4-flash', own_base_url: 'https://model.test/v1' }),
+    })
+    expect(saved.status).toBe(200)
+    const res = await fetch(`${server.url}/model/try`, { method: 'POST' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ ok: reply })
+    const status = await (await fetch(`${server.url}/model`)).json()
+    expect(status).toMatchObject({ ready: true, own_model: 'deepseek-v4-flash', own_base_url: 'https://model.test/v1' })
+  })
+
   it('没填 Key:不发包,回一句人话', async () => {
     const server = await serve()
     // 切到「自己的账号」但还没填 Key —— 「试一下」要说出缺的是密钥。
@@ -220,5 +240,23 @@ describe('POST /model/try(2026-10-23)', () => {
   it('不是本机不许试', async () => {
     const server = await serve({ isLoopback: () => false })
     expect((await fetch(`${server.url}/model/try`, { method: 'POST' })).status).toBe(403)
+  })
+})
+
+describe('连接验证与启用接口', () => {
+  it('候选验证不切换，启用后才返回新来源', async () => {
+    const server = await serve({ noRelay: true, fetchImpl: async () => Response.json({ choices: [{ message: { content: '在。' } }] }) })
+    const post = (path: string, body: unknown) => fetch(`${server.url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const verified = await (await post('/model/verify', { mode: 'own', key: 'test-draft' })).json() as { ok: boolean, ticket: string }
+    expect(verified.ok).toBe(true)
+    expect((await (await fetch(`${server.url}/model`)).json()).own_key_configured).toBe(false)
+    const activated = await (await post('/model/activate', { ticket: verified.ticket })).json()
+    expect(activated.status).toMatchObject({ mode: 'own', ready: true, own_connection: 'verified' })
+    expect(JSON.stringify(activated)).not.toContain('test-draft')
+    expect((await post('/model/activate', { ticket: verified.ticket })).status).toBe(409)
+  })
+  it('验证和启用都拒绝远端，不扩大既有访问权限', async () => {
+    const server = await serve({ isLoopback: () => false })
+    for (const path of ['/model/verify', '/model/activate']) expect((await fetch(`${server.url}${path}`, { method: 'POST', body: '{}' })).status).toBe(403)
   })
 })

@@ -125,8 +125,7 @@ async function scenario(name) {
         const first = await firstView()
         check('real mode starts both paths todo (no false missing doors)', first.paths.every(p => p.state === 'todo' || p.state === 'ok'))
         // 断一次模型(驱动层把下一击模型调用掐断):/model/try 如实报错,不吞、不假装成功。
-        // 注:/model/try 对 deepseek-v4-flash 不带 thinking 参数,恢复后也回「模型回了空内容」——
-        // 那是生产现状(设置页「试一下」对这模型一样),不是断网残留;「重试接上」的判据在听懂/早报那几击。
+        // 这里仅验证断网时如实失败；恢复后的模型可用性由后续听懂与早报调用验证。
         await page.request.post(base + '/qa/break-model')
         const broken = await api('/model/try', {})
         check('model broken once reports honest failure: ' + JSON.stringify(broken), broken.ok === false && typeof broken.message === 'string')

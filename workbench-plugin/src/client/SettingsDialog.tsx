@@ -442,10 +442,7 @@ export function SettingsDialog({
                 <AgentCapsPanel baseUrl={baseUrl} {...(fetchImpl === undefined ? {} : { fetchImpl })} />
               </Sec>
 
-              {/* 模型服务(2026-09-17):默认「用工作台提供的服务」,用户什么都不用填;
-                  想用自己的 DeepSeek 账号就切第二项,那串密钥仍然填在下面「各家的密钥与登录」那一格
-                  (不在这里再画一个输入框——同一件东西不该有两处入口)。
-                  放在密钥那一节**之前**:先说清楚「默认不用填」,再让他看到可以填的地方。 */}
+              {/* 先选择来源，再验证并启用；密钥页复用此入口。 */}
               <Sec id="model">
                 <ModelPanel baseUrl={baseUrl} {...(fetchImpl === undefined ? {} : { fetchImpl })} />
               </Sec>
@@ -457,6 +454,7 @@ export function SettingsDialog({
                   (见 CredentialPanel.tsx 里 openXhsLogin 那段)。 */}
               <Sec id="credentials">
                 <CredentialPanel
+                  onOpenModel={() => jumpTo('model')}
                   baseUrl={baseUrl}
                   {...(fetchImpl === undefined ? {} : { fetchImpl })}
                   {...(xhs === undefined ? {} : { xhs })}

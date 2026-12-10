@@ -48,7 +48,7 @@ import type { DispatchTarget } from './dispatchTargets.ts'
 import { handsOf } from './dispatchTargets.ts'
 import type { ApiDispatchFamily } from './dispatchApi.ts'
 import { API_DISPATCH_MODELS } from './dispatchApi.ts'
-import { CODEX_APP_BUNDLE_BINARY } from './engine/adapters/codexAppServerClient.ts'
+import { CODEX_APP_BUNDLE_BINARY, locateCodexCli } from './engine/adapters/codexAppServerClient.ts'
 import { isAbsolute, join } from 'node:path'
 
 /**
@@ -311,10 +311,9 @@ export function newestVersionDir(names: readonly string[]): string | undefined {
  */
 export function resolveAgentCli(family: AgentDispatchFamily, probe: AgentCliProbe): AgentCli {
   if (family === 'codex') {
-    const found = onPath(probe, 'codex')
-    if (found !== undefined) return { found: true, family, bin: found, source: 'path' }
-    if (probe.exists(CODEX_BUNDLED)) return { found: true, family, bin: CODEX_BUNDLED, source: 'bundled' }
-    return { found: false, family, why: '这台电脑上 Codex 没有命令行(PATH 上没有 codex,也没装 ChatGPT.app)' }
+    const found = locateCodexCli(probe.pathEnv, probe.exists, probe.home)
+    if (found !== undefined) return { found: true, family, ...found }
+    return { found: false, family, why: '在当前环境没有检测到 Codex 命令行。可确认安装位置后重新检测。' }
   }
   if (family === 'claude') {
     const found = onPath(probe, 'claude')
@@ -323,6 +322,8 @@ export function resolveAgentCli(family: AgentDispatchFamily, probe: AgentCliProb
     for (const bin of [`${probe.home}/.local/bin/claude`, `${probe.home}/.claude/local/claude`]) {
       if (probe.home !== '' && probe.exists(bin)) return { found: true, family, bin, source: 'path' }
     }
+    const common = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude'].find(probe.exists)
+    if (common !== undefined) return { found: true, family, bin: common, source: 'path' }
     const dir = claudeManagedDir(probe.home)
     const version = newestVersionDir(probe.listDir?.(dir) ?? [])
     if (version !== undefined) {

@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
+import { dirname } from 'node:path'
 /**
  * 引导会话的回合(2026-09-16,给手机 App 那张卡):`GET /onboarding/turns?after=<seq>` 回的就是这里的表。
  *
@@ -41,6 +43,7 @@ export interface OnboardingTurnsStatus {
   session_id?: string
   /** 事务官正在回话(turn/start 之后、turn/end 之前)。 */
   busy: boolean
+  streaming_text?: string
   /** 会话在 DSH 里已经没了(disposed)。 */
   ended: boolean
   /** 最近一轮以错误结束(模型没接上等)。下一句话会另开一条会话(见 http.ts /onboarding/say)。 */
@@ -48,7 +51,7 @@ export interface OnboardingTurnsStatus {
 }
 
 /** 引导回合以错误结束时替事务官说的那句。不带上游英文原文(她看不懂,也不该看到路由名)。 */
-export const ONBOARDING_MODEL_DOWN = '我这边模型没接上,正在重连。你稍等几秒再说一遍,刚才那句我没听到。'
+export const ONBOARDING_MODEL_DOWN = 'AI 服务暂时不可用。请先确认服务已恢复，再继续这段对话。'
 
 /** 一轮结束的结果:给引导服务落盘用。`code` 是上游 LlmFailure.code(如 MISSING_CREDENTIAL),只进诊断。 */
 export type OnboardingTurnOutcome = { ok: true } | { ok: false, code?: string, message?: string }
@@ -62,6 +65,7 @@ export interface OnboardingTurnsStore {
   /** 阶段推进后换成下一阶段的种子句;undefined = 没有(done)。 */
   setStageSeed: (seed: string | undefined) => void
   handleEvent: (sessionId: string, event: { type?: unknown, data?: unknown }) => void
+  handleStream: (sessionId: string, frame: unknown) => void
   handleDisposed: (sessionId: string) => void
   list: (after: number) => OnboardingTurn[]
   /**
@@ -125,6 +129,9 @@ export function speechKey(text: string): string {
 }
 
 export interface OnboardingTurnsOptions {
+  /** 只保存面向用户的已分类对话；原生工具与系统事件仍归宿主管理。 */
+  file?: string
+  richText?: () => boolean
   now?: () => Date
   /** 最多留多少条,缺省 500;超了丢最旧的。 */
   limit?: number
@@ -144,6 +151,15 @@ export function turnEndOutcome(data: unknown): OnboardingTurnOutcome {
   }
 }
 
+/** 仅迁移旧版应用写入的完整消息封套，不按接口名或关键词删用户的话。 */
+export function recoverOnboardingUserText(text: string): string {
+  const prefix = '[应用规则更新：替换旧的首次认识规则，保留已有背景和对话，不重问已知内容。]\n'
+  if (!text.startsWith(prefix + '你正在与用户第一次认识。')) return text
+  const marker = '\n[用户本次输入]\n'
+  const start = text.indexOf(marker, prefix.length)
+  return start < 0 ? '' : text.slice(start + marker.length)
+}
+
 export function createOnboardingTurns(options: OnboardingTurnsOptions = {}): OnboardingTurnsStore {
   const now = options.now ?? (() => new Date())
   const limit = options.limit ?? 500
@@ -156,15 +172,37 @@ export function createOnboardingTurns(options: OnboardingTurnsOptions = {}): Onb
   let busy = false
   let ended = false
   let failed = false
+  let streamingText: string | undefined
+  let streamAttempt: unknown
+  let streamIndex = -1
+
+  function persist(): void {
+    if (options.file === undefined) return
+    mkdirSync(dirname(options.file), { recursive: true })
+    writeFileSync(options.file + '.tmp', JSON.stringify({ session_id: sessionId, turns }), { mode: 0o600 })
+    renameSync(options.file + '.tmp', options.file)
+  }
+  if (options.file !== undefined) {
+    try {
+      const saved = JSON.parse(readFileSync(options.file, 'utf8')) as { session_id?: string, turns?: OnboardingTurn[] }
+      sessionId = saved.session_id
+      turns = (saved.turns ?? []).filter(one => (one.role === 'user' || one.role === 'assistant') && typeof one.text === 'string')
+        .map(one => one.role === 'user' ? { ...one, text: recoverOnboardingUserText(one.text) } : one).filter(one => one.text !== '').slice(-limit)
+      seq = turns.reduce((max, one) => Math.max(max, one.seq), 0)
+    } catch { /* 文件不存在或损坏时不影响实时交流。 */ }
+  }
 
   const push = (role: OnboardingTurn['role'], text: string, kind?: OnboardingTurn['kind']): void => {
     turns.push({ seq: ++seq, role, text, at: now().toISOString(), ...(kind === undefined ? {} : { kind }) })
     if (turns.length > limit) turns = turns.slice(turns.length - limit)
+    persist()
   }
 
   return {
     bind(id, message, stageSeed) {
+      streamingText = undefined
       sessionId = id
+      persist()
       firstMessage = message.trim()
       stageSeedKey = stageSeed === undefined || stageSeed.trim() === '' ? undefined : speechKey(stageSeed)
       stageStartSeq = seq
@@ -176,15 +214,30 @@ export function createOnboardingTurns(options: OnboardingTurnsOptions = {}): Onb
       stageSeedKey = stageSeed === undefined || stageSeed.trim() === '' ? undefined : speechKey(stageSeed)
       stageStartSeq = seq
     },
+    handleStream(id, value) {
+      if (id !== sessionId || !options.richText?.()) return
+      const frame = asRecord(value)
+      if (!frame) return
+      if (frame.type === 'start') { streamAttempt = frame.attemptId; streamIndex = -1; streamingText = ''; return }
+      if (frame.attemptId !== streamAttempt) return
+      if (frame.type === 'chunk' && typeof frame.index === 'number' && frame.index > streamIndex) {
+        streamIndex = frame.index
+        const chunk = asRecord(frame.chunk)
+        if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') streamingText = (streamingText ?? '') + chunk.text
+      }
+      if (frame.type === 'end' && asRecord(frame.outcome)?.kind === 'abandoned') streamingText = undefined
+    },
     handleEvent(id, event) {
       try {
         if (sessionId === undefined || id !== sessionId) return
         const data = asRecord(event.data)
         switch (event.type) {
           case 'turn/start':
+            streamingText = undefined
             busy = true
             return
           case 'turn/end': {
+            streamingText = undefined
             busy = false
             const outcome = turnEndOutcome(data)
             failed = !outcome.ok
@@ -201,14 +254,16 @@ export function createOnboardingTurns(options: OnboardingTurnsOptions = {}): Onb
           case 'user/message': {
             const source = asRecord(data?.source)
             if (source?.kind !== 'user') return
-            const text = textOfContent(data?.content).trim()
+            const text = recoverOnboardingUserText(textOfContent(data?.content).trim())
             if (text === '' || text === firstMessage) return
             push('user', text)
             return
           }
           case 'assistant/message': {
             const message = asRecord(data?.message)
-            const text = cleanTurnText(textOfContent(message?.content))
+            const raw = textOfContent(message?.content)
+            const text = options.richText?.() ? raw.trim() : cleanTurnText(raw)
+            streamingText = undefined
             if (text === '') return
             const key = speechKey(text)
             // 紧接着一模一样的一句(去空白与标点后):只记一条。
@@ -229,14 +284,16 @@ export function createOnboardingTurns(options: OnboardingTurnsOptions = {}): Onb
     },
     list: after => turns.filter(turn => turn.seq > after),
     stageTurns: () => turns.filter(turn => turn.seq > stageStartSeq),
-    status: () => ({ ...(sessionId === undefined ? {} : { session_id: sessionId }), busy, ended, failed }),
+    status: () => ({ ...(sessionId === undefined ? {} : { session_id: sessionId }), busy, ended, failed, ...(streamingText === undefined ? {} : { streaming_text: streamingText }) }),
     reset() {
+      streamingText = undefined
       turns = []
       seq = 0
       sessionId = undefined
       firstMessage = undefined
       stageSeedKey = undefined
       stageStartSeq = 0
+      persist()
       busy = false
       ended = false
       failed = false
@@ -254,6 +311,9 @@ export function wireOnboardingTurns(
 ): void {
   if (ctx === undefined || typeof ctx.on !== 'function') return
   try {
+    ctx.on('agent/assistant-stream', ((payload: { agent?: { session?: { id?: unknown } }, frame?: unknown }) => {
+      try { const id = payload?.agent?.session?.id; if (typeof id === 'string') turns.handleStream(id, payload.frame) } catch { /* 无关流不影响宿主 */ }
+    }) as (...args: never[]) => void)
     ctx.on('session/event', ((session: { id?: unknown } | null | undefined, event: { type?: unknown, data?: unknown } | undefined) => {
       try {
         const id = session?.id

@@ -127,7 +127,7 @@ describe('三格:查出来的,不是写死的', () => {
     expect(old.cells.collect.fix?.kind).toBe('update_shell')
   })
 
-  it('登没登还没查过 = unknown(不许说成没登);还没有那一份(普通用户多半没有):Claude 给「帮我接上」(先装再登),Codex 说更新 ChatGPT', () => {
+  it('登没登还没查过 = unknown(不许说成没登);还没有那一份(普通用户多半没有):Claude 给「帮我接上」(先装再登),Codex 提示重新检测', () => {
     expect(agentCapFrom('claude', facts({ cli: { claude: { found: true, login: 'unknown', at: AT } } })).cells.edit.state).toBe('unknown')
     const missing = agentCapFrom('claude', facts({ cli: { claude: { found: false, login: 'unknown', at: AT } } }))
     expect(missing.cells.edit).toMatchObject({ state: 'no', note: '要让 Claude 直接改你电脑上的文件,还差一步', fix: { kind: 'login_cli', label: '帮我接上' } })
@@ -135,7 +135,7 @@ describe('三格:查出来的,不是写死的', () => {
     const codexMissing = agentCapFrom('codex', facts({ cli: { codex: { found: false, login: 'unknown', at: AT } } }))
     // 2026-09-30 维护者拍板全删「带我过去」:原来这一格挂那颗键、「在 ChatGPT 里检查更新」写在键旁边;
     // 键没了,那句话并进 note(手机与电脑读的是同一句)。
-    expect(codexMissing.cells.edit).toMatchObject({ state: 'no', note: '要让 Codex 直接改你电脑上的文件,还差一步:在 ChatGPT 里检查更新,把它更新到最新版;更新完这一格自己变' })
+    expect(codexMissing.cells.edit).toMatchObject({ state: 'no', note: '要让 Codex 直接改你电脑上的文件,还差一步:没找到用于改文件的那一份，可确认安装位置后重新检测' })
     expect(codexMissing.cells.edit.fix).toBeUndefined()
   })
 
@@ -186,7 +186,7 @@ describe('I/O 那一半(全是注入的)', () => {
       binOf: family => (family === 'claude' ? '/bin/claude' : undefined),
       exec: async (bin, args) => { calls.push([bin, ...args]); return { code: 0, stdout: '{"loggedIn":false}', stderr: '' } },
     })
-    expect(await probe('claude')).toEqual({ login: 'no' })
+    expect(await probe('claude')).toEqual({ login: 'no', executable: true })
     expect(calls).toEqual([['/bin/claude', 'auth', 'status', '--json']])
     expect((await probe('codex')).login).toBe('unknown')
     expect(calls.length).toBe(1)
@@ -212,7 +212,7 @@ describe('I/O 那一半(全是注入的)', () => {
     expect((await missing('claude')).ok).toBe(true)
     expect(scripts[0]).toContain('curl -fsSL https://claude.ai/install.sh | bash')
     expect(scripts[0]).toContain('"$WB_BIN" auth login --claudeai')
-    expect(await missing('codex')).toEqual({ ok: false, note: '要让 Codex 直接改你电脑上的文件,先把 ChatGPT 更新到最新版' })
+    expect(await missing('codex')).toEqual({ ok: false, note: '当前未检测到 Codex 命令行。确认安装位置后，可以重新检测。' })
     const noTerminal = createLoginLauncher({ dir: '/tmp/x', binOf: () => '/bin/claude', writeScript: async () => {}, openTerminal: async () => false })
     expect((await noTerminal('claude')).ok).toBe(false)
   })
@@ -333,4 +333,25 @@ describe('体检那几家来自 Agent 登记表(2026-09-25,卡 Z)', () => {
     const view = agentCapsFrom(facts({}), { families: [{ id: 'claude', title: 'Claude' }] })
     expect(view.agents.map(one => one.family)).toEqual(['claude'])
   })
+})
+
+it('reports actual desktop readiness separately from the routing cells and an authenticated CLI', async () => {
+  const checked: string[] = []
+  const caps = createAgentCaps({
+    now: () => new Date('2026-11-30T04:00:00Z'),
+    installed: family => family === 'claude',
+    helper: () => ({ connected: true, authorized: true, newConversation: true, readReply: true }),
+    cliFound: family => family === 'codex',
+    cliLogin: async () => ({ login: 'yes', executable: true }),
+    probeWindow: async family => {
+      checked.push(family)
+      return { state: 'ok', at: '2026-11-30T04:00:00Z' }
+    },
+  })
+  expect(caps.view().desktop_checks?.claude?.status).toBe('unverified')
+  const result = await caps.check({ window: true, families: ['codex', 'claude'] })
+  expect(result.desktop_checks?.claude?.status).toBe('ready')
+  expect(result.desktop_checks?.codex?.status).toBe('missing')
+  expect(result.cli_checks?.codex?.login).toBe('yes')
+  expect(checked).toEqual(['claude'])
 })

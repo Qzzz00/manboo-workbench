@@ -12,10 +12,10 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CapabilityCard } from '../src/client/CapabilityCard.tsx'
-import { FirstUseStep, FIRST_USE_MISSING } from '../src/client/firstrun/FirstUseStep.tsx'
+import { FirstUseStep } from '../src/client/firstrun/FirstUseStep.tsx'
 import { FirstRunFlow } from '../src/client/firstrun/FirstRunFlow.tsx'
 import { FIRST_TRY_ASK, FIRST_USE_SAY, doorView, type FirstUsePathView, type FirstUseView, type MainPath } from '../src/mainPaths.ts'
-import type { WorkbenchState } from '../src/protocol.ts'
+import type { AgentCapsView, WorkbenchState } from '../src/protocol.ts'
 
 afterEach(cleanup)
 
@@ -30,10 +30,16 @@ function firstUse(patch: Partial<FirstUseView> = {}): FirstUseView {
     call_mode: 'phone',
     paths: [path('morning'), path('delegate'), path('call')],
     day0: '2026-10-21',
+    readiness: { model: 'ready', morning: 'unknown', voice: 'unknown' },
     ...patch,
   }
 }
 
+function cliCaps(family: 'codex' | 'claude', login: 'yes' | 'no'): AgentCapsView {
+  const cell = { state: login === 'yes' ? 'ok' as const : 'no' as const, note: '' }
+  return { line: '', cli_checks: { [family]: { found: true, executable: true, login } },
+    agents: [{ family, title: family, installed: true, line: '', cells: { chat: cell, edit: cell, collect: cell } }] }
+}
 function snapshot(over: Partial<WorkbenchState> = {}): WorkbenchState {
   return { agents: [], sessions: [], quota: {}, now: '2026-10-21T10:00:00+08:00', stale: false, ...over }
 }
@@ -47,6 +53,7 @@ function fakeServer() {
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined
     calls.push({ url: at, method: init?.method ?? 'GET', ...(body === undefined ? {} : { body }) })
     const ok = (payload: unknown): Response => ({ ok: true, status: 200, json: async () => payload }) as unknown as Response
+    if (at === '/model') return ok({ mode: 'own', ready: true })
     if (at === '/setup/apk.json') return ok({ available: false, path: '/x', hint: '还没出过包' })
     if (at === '/first-use/try' && body?.path === 'delegate') return ok({ ok: true, id: 't1', family: 'codex', note: '交给 Codex 了,回来的结果会写在那张卡上,手机上也看得到。' })
     if (at === '/first-use/try') return ok({ ok: true, note: 'x' })
@@ -75,21 +82,17 @@ function flow(state: WorkbenchState, over: { initialStep?: Parameters<typeof Fir
 }
 
 describe('五问前那一问:想先试哪一件', () => {
-  it('事务官出场之前先问;答了记下那一件,再往下走到分岔那两颗', async () => {
+  it('认识之前不要求选择体验，保留自由输入', async () => {
     const t = flow(snapshot({ first_use: firstUse() }), { initialStep: 'intro' })
-    expect(await screen.findByText(FIRST_TRY_ASK)).toBeTruthy()
-    expect(screen.getByRole('button', { name: '早报' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '交代一件事' })).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '交代一件事' }))
-    expect(await screen.findByRole('button', { name: '已经有在做的事' })).toBeTruthy()
-    expect(t.calls).toContainEqual({ url: '/first-use/prefer', method: 'POST', body: { path: 'delegate' } })
+    expect(await screen.findByPlaceholderText('说说你最近在做的事…')).toBeTruthy()
+    expect(screen.queryByText(FIRST_TRY_ASK)).toBeNull()
+    expect(t.calls.some(call => call.url === '/first-use/prefer')).toBe(false)
   })
 
-  it('「都行,你定」= 不选,按早报 → 交代 → 电话', async () => {
-    const t = flow(snapshot({ first_use: firstUse() }), { initialStep: 'intro' })
-    await userEvent.click(await screen.findByRole('button', { name: '都行,你定' }))
-    expect(await screen.findByRole('button', { name: '从一个新点子开始' })).toBeTruthy()
-    expect(t.calls).toContainEqual({ url: '/first-use/prefer', method: 'POST', body: { path: '都行' } })
+  it('暂时没有目标的用户也有探索入口', async () => {
+    flow(snapshot({ first_use: firstUse() }), { initialStep: 'intro' })
+    expect(await screen.findByRole('button', { name: '先看看你能做什么' })).toBeTruthy()
+    expect(screen.queryByLabelText('称呼')).toBeNull()
   })
 
   it('答过了(手机上 / 上一次)就不再问', async () => {
@@ -106,20 +109,21 @@ describe('第一次有用:三件各成一次才算引导结束', () => {
     const onDone = vi.fn()
     const state = snapshot({ onboarding: done, first_use: firstUse({ prefer: 'delegate', order: ['delegate', 'morning', 'call'], paths: [path('delegate'), path('morning'), path('call')] }) })
     flow(state, { initialStep: 'intro', onDone })
-    const list = await screen.findByRole('list', { name: '电脑两件事' })
-    expect([...list.querySelectorAll('li')].map(one => one.getAttribute('data-path'))).toEqual(['delegate', 'morning'])
-    expect(screen.getByText(FIRST_USE_SAY.delegate)).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '扩展任务执行' })).toHaveTextContent('推荐先试')
+    expect(screen.getByRole('button', { name: '进入工作台' })).toBeEnabled()
     expect(onDone).not.toHaveBeenCalled()
   })
 
-  it('早报:点一下现跑一份', async () => {
+  it('引导收尾只介绍早报，生成留在工作台', async () => {
     const t = flow(snapshot({ onboarding: done, first_use: firstUse() }), { initialStep: 'intro' })
-    await userEvent.click(await screen.findByRole('button', { name: '出一份早报' }))
-    expect(t.calls).toContainEqual({ url: '/first-use/try', method: 'POST', body: { path: 'morning' } })
+    expect(await screen.findByRole('region', { name: '文字早报' })).toHaveTextContent('进入工作台后')
+    expect(screen.queryByRole('button', { name: '出一份早报' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '进入工作台' }))
+    expect(t.calls.some(call => call.url === '/first-use/try')).toBe(false)
   })
 
   it('交代:她写一件交出去;没想好就让它介绍这个项目', async () => {
-    const state = snapshot({ onboarding: done, first_use: firstUse({ paths: [path('morning', { state: 'ok' }), path('delegate'), path('call')] }) })
+    const state = snapshot({ onboarding: done, agent_caps: cliCaps('codex', 'yes'), first_use: firstUse({ paths: [path('morning', { state: 'ok' }), path('delegate'), path('call')] }) })
     const t = flow(state, { initialStep: 'intro' })
     await userEvent.type(await screen.findByRole('textbox', { name: '交代一件事' }), '把下周的选题列出来')
     await userEvent.click(screen.getByRole('button', { name: '交给它' }))
@@ -131,10 +135,10 @@ describe('第一次有用:三件各成一次才算引导结束', () => {
 
   it('交代那一件缺登录:说清「先登录 Claude 或 Codex 其中一家」,给一颗键', async () => {
     const door = doorView('ai_login', { families: [{ family: 'claude', title: 'Claude' }] })
-    const state = snapshot({ onboarding: done, first_use: firstUse({ paths: [path('morning', { state: 'ok' }), path('delegate', { state: 'missing', door }), path('call')] }) })
+    const state = snapshot({ onboarding: done, agent_caps: cliCaps('claude', 'no'), first_use: firstUse({ paths: [path('morning', { state: 'ok' }), path('delegate', { state: 'missing', door }), path('call')] }) })
     const t = flow(state, { initialStep: 'intro' })
-    expect(await screen.findByText(/先登录 Claude 或 Codex 其中一家/)).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '登录 Claude' }))
+    expect(await screen.findByText('等待登录')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '连接 Claude' }))
     expect(t.calls).toContainEqual({ url: '/agents/login', method: 'POST', body: { family: 'claude' } })
   })
 
@@ -164,39 +168,34 @@ describe('第一次有用:三件各成一次才算引导结束', () => {
     const onDone = vi.fn()
     const state = snapshot({
       onboarding: done,
-      first_use: firstUse({ closed_at: '2026-10-21T03:00:00.000Z', paths: [path('morning', { state: 'ok' }), path('delegate', { state: 'ok' }), path('call', { state: 'ok' })] }),
+      first_use: firstUse({ closed_at: '2026-10-21T03:00:00.000Z', paths: [path('morning', { state: 'ok' }), path('delegate', { state: 'ok', oks: 1 }), path('call', { state: 'ok' })] }),
     })
     const t = flow(state, { initialStep: 'firstuse', onDone })
-    expect(await screen.findByText('电脑上的两件事已经做成。')).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '扩展任务执行' })).toHaveTextContent('曾体验成功')
     expect(onDone).not.toHaveBeenCalled()
-    await userEvent.click(screen.getByRole('button', { name: '继续' }))
-    await userEvent.click(await screen.findByRole('button', { name: '稍后再配，进工作台' }))
+    await userEvent.click(screen.getByRole('button', { name: '进入工作台' }))
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
     expect(t.calls).toContainEqual({ url: '/first-run', method: 'POST', body: { done: true } })
   })
 
-  it('还有一件没试过:不给先进工作台;每件都试过或缺门写清了才给,而且不说「都好了」', async () => {
-    const door = doorView('phone')
-    const first = flow(snapshot({ onboarding: done, first_use: firstUse({ paths: [path('morning', { state: 'ok' }), path('delegate'), path('call', { state: 'missing', door })] }) }), { initialStep: 'intro' })
-    await screen.findByRole('list', { name: '电脑两件事' })
-    expect(screen.queryByRole('button', { name: /先进工作台/ })).toBeNull()
-    first.view.unmount()
-
-    flow(snapshot({ onboarding: done, first_use: firstUse({ paths: [path('morning', { state: 'ok' }), path('delegate', { state: 'ok' }), path('call', { state: 'missing', door })] }) }), { initialStep: 'intro' })
-    expect(await screen.findByRole('button', { name: '继续' })).toBeTruthy()
-    expect(screen.queryByText(/都好了/)).toBeNull()
+  it('即使还未体验过任何一项，也可正常完成首次流程', async () => {
+    const onDone = vi.fn()
+    const t = flow(snapshot({ onboarding: done, first_use: firstUse() }), { onDone })
+    await userEvent.click(await screen.findByRole('button', { name: '进入工作台' }))
+    await waitFor(() => expect(onDone).toHaveBeenCalledOnce())
+    expect(t.calls.some(one => one.url === '/first-use/try')).toBe(false)
   })
 })
 
 describe('三样早就都成过(重走一遍首次流程)', () => {
-  it('五问走完照旧直接进工作台,不再走一遍第一次有用', async () => {
+  it('历史成功不跳过当次能力检查，也无需再体验', async () => {
     const onDone = vi.fn()
     const state = snapshot({
       onboarding: { stage: 'done', done: true },
       first_use: firstUse({ closed_at: '2026-10-21T03:00:00.000Z', paths: [path('morning', { state: 'ok' }), path('delegate', { state: 'ok' }), path('call', { state: 'ok' })] }),
     })
     flow(state, { initialStep: 'intro', onDone })
-    await userEvent.click(await screen.findByRole('button', { name: '稍后再配，进工作台' }))
+    await userEvent.click(await screen.findByRole('button', { name: '进入工作台' }))
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
   })
 })
@@ -268,42 +267,43 @@ describe('第一次有用那一屏自己说清在干什么', () => {
 })
 
 describe('真机走一遍撞出来的两处(2026-10-21 隔离实例)', () => {
-  it('先打招呼再问「想先试哪一件」', async () => {
+  it('先打招呼聊工作，体验选择后置', async () => {
     flow(snapshot({ first_use: firstUse() }), { initialStep: 'intro' })
-    expect(await screen.findByText('你好,很高兴认识你,我是你的专属事务官。')).toBeTruthy()
-    expect(screen.getByText(FIRST_TRY_ASK)).toBeTruthy()
+    expect(await screen.findByText('你好，很高兴认识你。')).toBeTruthy()
+    expect(screen.queryByText(FIRST_TRY_ASK)).toBeNull()
   })
 
-  it('排第一的那件缺一道门(没登录):不卡住,下一件照样能试;缺门那件的登录键还在', async () => {
+  it('执行工具未登录时仍可了解早报和进入工作台，登录入口继续可用', async () => {
     const door = doorView('ai_login', { families: [{ family: 'claude', title: 'Claude' }] })
     const state = snapshot({
       onboarding: { stage: 'done', done: true },
+      agent_caps: cliCaps('claude', 'no'),
       first_use: firstUse({ prefer: 'delegate', order: ['delegate', 'morning', 'call'], paths: [path('delegate', { state: 'missing', door }), path('morning'), path('call')] }),
     })
     flow(state, { initialStep: 'intro' })
-    expect(await screen.findByRole('button', { name: '出一份早报' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '登录 Claude' })).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '文字早报' })).toHaveTextContent('进入工作台后')
+    expect(screen.getByRole('button', { name: '进入工作台' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '连接 Claude' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: '交给它' })).toBeNull()
   })
 })
 
 describe('招呼只打一次', () => {
-  it('答完「想先试哪一件」,出场那一屏不再说「你好…」,只问从哪儿开始', async () => {
-    flow(snapshot({ first_use: firstUse() }), { initialStep: 'intro' })
-    await userEvent.click(await screen.findByRole('button', { name: '早报' }))
-    expect(await screen.findByText('好。我们从哪儿开始?')).toBeTruthy()
-    expect(screen.queryByText('你好,很高兴认识你,我是你的专属事务官。')).toBeNull()
+  it('首屏问候固定显示，不提前生成一条模型回复', async () => {
+    const t = flow(snapshot({ first_use: firstUse() }), { initialStep: 'intro' })
+    expect(await screen.findByText('在开始之前，想先了解一下你最近在忙些什么。')).toBeTruthy()
+    expect(t.calls.some(call => call.url === '/onboarding/session')).toBe(false)
   })
-})
 
-describe('那一句话跟着「现在轮到哪一件」', () => {
   it('前两件都缺门:说明电脑待补项，电话不挡主路', async () => {
     const state = snapshot({
       onboarding: { stage: 'done', done: true },
-      first_use: firstUse({ call_mode: 'desk', paths: [path('delegate', { state: 'missing', door: doorView('ai_login') }), path('morning', { state: 'missing', door: doorView('model') }), path('call', { say: FIRST_USE_SAY.call_desk })] }),
+      first_use: firstUse({ call_mode: 'desk', readiness: { model: 'missing', morning: 'missing', voice: 'missing' }, paths: [path('delegate', { state: 'missing', door: doorView('ai_login') }), path('morning', { state: 'missing', door: doorView('model') }), path('call', { say: FIRST_USE_SAY.call_desk })] }),
     })
     flow(state, { initialStep: 'intro' })
-    expect(await screen.findByText(FIRST_USE_MISSING, { selector: '.ben-wb__firstrun-say' })).toBeTruthy()
+    expect(await screen.findByRole('region', { name: '基础能力' })).toHaveTextContent('待配置')
+    expect(screen.getByRole('button', { name: '进入工作台' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '出一份早报' })).toBeNull()
   })
 })
 
@@ -312,4 +312,15 @@ describe('首页卡收成一行时', () => {
     const { capabilityRowText } = await import('../src/client/CapabilityCard.tsx')
     expect(capabilityRowText(firstUse({ paths: [path('morning', { state: 'ok' }), path('delegate'), path('call')] }))).toBe('现在能做什么:通了 1 / 3')
   })
+})
+it('刷新后稍晚到达的背景填入任务草稿，不覆盖用户已经编辑的文字', async () => {
+ const view=firstUse({order:['delegate','morning','call'],paths:[path('delegate'),path('morning'),path('call')]})
+ const props={view,baseUrl:'',fetchImpl:vi.fn() as unknown as typeof fetch,onFinish:()=>{},desktopOnly:true,caps:cliCaps('codex','yes')}
+ const ui=render(<FirstUseStep {...props} />)
+ ui.rerender(<FirstUseStep {...props} suggestedTask="整理宠物网站需求" />)
+ expect(await screen.findByDisplayValue('整理宠物网站需求')).toBeInTheDocument()
+ await userEvent.clear(screen.getByRole('textbox',{name:'交代一件事'}))
+ await userEvent.type(screen.getByRole('textbox',{name:'交代一件事'}),'先列访谈问题')
+ ui.rerender(<FirstUseStep {...props} suggestedTask="新的背景建议" />)
+ expect(screen.getByRole('textbox',{name:'交代一件事'})).toHaveValue('先列访谈问题')
 })

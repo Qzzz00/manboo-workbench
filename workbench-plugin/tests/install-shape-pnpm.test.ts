@@ -203,7 +203,7 @@ describe('自带 pnpm', () => {
     expect(attempts[1]?.at(-1)).toBe(`--registry=${NPM_MIRROR_REGISTRY}`)
   })
 
-  it('两条源都没成:失败那句话里两次的退出码都在', async () => {
+  it('两条源都没成:用户得到处理办法而不是技术错误', async () => {
     const io = fakeIo({
       present: [BUNDLED_TGZ, paths.pnpmEntry, paths.pnpmBin],
       reply: (cmd) => {
@@ -215,8 +215,8 @@ describe('自带 pnpm', () => {
     const view = await runStep(io, { pluginTarball: PLUGIN_TGZ, pnpmTarball: BUNDLED_TGZ })
 
     expect(view.state).toBe('failed')
-    expect(view.error).toContain('装进 profile 失败')
-    expect(view.error).toContain('国内镜像')
+    expect(view.error).toContain('保存问题信息')
+    expect(view.error).not.toMatch(/profile|退出码|镜像/)
   })
 
   it('已经装好了就一个字不动(幂等):不解包、不写文件', async () => {
@@ -310,5 +310,57 @@ describe('自带 pnpm', () => {
 
     expect(view.state).toBe('failed')
     expect(view.error).toContain('pnpm')
+  })
+})
+
+describe('profile store mismatch recovery in the shared installer', () => {
+  it('stops after one repair if the same mismatch persists', async () => {
+    let attempts = 0
+    const io = fakeIo({ present: [paths.pnpmEntry, paths.pnpmBin, `${paths.profileDir}/node_modules`], reply: cmd => {
+      if (cmd[0] === paths.pnpmBin && cmd[1] === '--version') return { ok: true, code: 0, out: `${LOCKED_PNPM_VERSION}\n` }
+      if (cmd.includes('plugin') && cmd.includes('add')) {
+        attempts++
+        return { ok: false, code: 1, out: 'ERR_PNPM_UNEXPECTED_STORE' }
+      }
+      return undefined
+    } })
+    io.files.set(`${paths.profileDir}/pnpm-lock.yaml`, { text: 'lockfileVersion: 9' })
+    const view = await runStep(io, { pluginTarball: PLUGIN_TGZ })
+    expect(view.state).toBe('failed')
+    expect(view.error).not.toMatch(/profile|pnpm|退出码/)
+    expect(attempts).toBe(2)
+    expect(io.calls.filter(c => c.cmd[0] === paths.pnpmBin && c.cmd[1] === 'install')).toHaveLength(1)
+  })
+  it('also repairs a store mismatch reported after switching download source', async () => {
+    let attempts = 0
+    const io = fakeIo({ present: [paths.pnpmEntry, paths.pnpmBin, `${paths.profileDir}/node_modules`], reply: cmd => {
+      if (cmd[0] === paths.pnpmBin && cmd[1] === '--version') return { ok: true, code: 0, out: `${LOCKED_PNPM_VERSION}\n` }
+      if (cmd.includes('plugin') && cmd.includes('add')) {
+        attempts++
+        return attempts === 1 ? { ok: false, code: 1, out: 'ENETUNREACH' }
+          : attempts === 2 ? { ok: false, code: 1, out: 'ERR_PNPM_UNEXPECTED_STORE' }
+          : { ok: true, code: 0, out: '' }
+      }
+      return undefined
+    } })
+    io.files.set(`${paths.profileDir}/pnpm-lock.yaml`, { text: 'lockfileVersion: 9' })
+    expect((await runStep(io, { pluginTarball: PLUGIN_TGZ })).state).toBe('done')
+    expect(attempts).toBe(3)
+  })
+  it('repairs a local store mismatch before retrying add, without changing registry', async () => {
+    let attempts = 0
+    const io = fakeIo({ present: [paths.pnpmEntry, paths.pnpmBin, `${paths.profileDir}/node_modules`], reply: cmd => {
+      if (cmd[0] === paths.pnpmBin && cmd[1] === '--version') return { ok: true, code: 0, out: `${LOCKED_PNPM_VERSION}\n` }
+      if (cmd.includes('plugin') && cmd.includes('add')) return ++attempts === 1
+        ? { ok: false, code: 1, out: '[ERR_PNPM_UNEXPECTED_STORE] Unexpected store location' }
+        : { ok: true, code: 0, out: '' }
+      return undefined
+    } })
+    io.files.set(`${paths.profileDir}/pnpm-lock.yaml`, { text: 'lockfileVersion: 9' })
+    const view = await runStep(io, { pluginTarball: PLUGIN_TGZ })
+    expect(view.state).toBe('done')
+    expect(attempts).toBe(2)
+    expect(io.calls.some(c => c.cmd[0] === paths.pnpmBin && c.cmd[1] === 'install')).toBe(true)
+    expect(io.calls.some(c => c.cmd.some(v => v.startsWith('--registry=')))).toBe(false)
   })
 })

@@ -45,7 +45,7 @@ function fakeMdns(): MdnsAdvertiser {
   return { async start() { on = true }, async stop() { on = false }, active: () => on }
 }
 
-async function serve(opts: { sourceRepo?: boolean, ports?: Parameters<typeof startWorkbenchServer>[0]['firstUsePorts'] } = {}) {
+async function serve(opts: { sourceRepo?: boolean, ports?: Parameters<typeof startWorkbenchServer>[0]['firstUsePorts'], unreadableModel?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'wb-first-use-http-'))
   dirs.push(dir)
   const behaviorLog = createBehaviorLog({ dir: join(dir, '行为账') })
@@ -72,7 +72,7 @@ async function serve(opts: { sourceRepo?: boolean, ports?: Parameters<typeof sta
     behaviorLog,
     firstUse,
     // ready() 是给「三件主路」 readiness 看的(model.ready ?? model.status):假模型补一个,缺了 GET /first-use 会 500。
-    model: { ...model.service, ready: async () => true } as never,
+    model: { ...model.service, ready: async () => { if (opts.unreadableModel) throw new Error('unreadable'); return true } } as never,
     fetchImpl: model.fetchImpl,
     ...(opts.ports === undefined ? {} : { firstUsePorts: opts.ports }),
     appConfig: config,
@@ -235,4 +235,14 @@ describe('自检', () => {
     expect(view.lines?.[2]).toMatch(/^打个电话:没成 —— 手机没配对/)
     expect((await t.call('/first-use/selfcheck', { from: PHONE })).status).toBe(403)
   })
+})
+
+
+it('reports an unreadable model as unknown without blocking first-run completion', async () => {
+  const host = await serve({ unreadableModel: true })
+  const result = await host.call('/first-use')
+  expect(result.status).toBe(200)
+  expect(result.body.view).toMatchObject({ readiness: { model: 'unknown' } })
+  expect((await host.call('/first-run', { body: { done: true } })).status).toBe(200)
+  expect((await host.call('/first-run')).body).toHaveProperty('done_at')
 })

@@ -55,8 +55,8 @@ describe('安装器的事件流与日志', () => {
     const paths = setupPaths({ home, applicationsDir: join(home, 'Applications') })
     const io: SetupIo = {
       ...nodeSetupIo(),
-      // 什么文件都"在"(这一份只关心事件流,不关心安装包全不全)。
-      stat: async () => ({ isFile: true, isDirectory: false, size: 1, mtimeMs: 0, executable: true }),
+      // Required bundle files exist; there is no interrupted recovery in this scenario.
+      stat: async path => path.endsWith('node_modules.install-backup') ? undefined : ({ isFile: true, isDirectory: false, size: 1, mtimeMs: 0, executable: true }),
       copyFile: async () => {},
       mkdirp: async () => {},
       exec: async (cmd: readonly string[], opts?: SetupExecOptions) => {
@@ -91,7 +91,6 @@ describe('安装器的事件流与日志', () => {
     })
 
     expect(outcome.ok).toBe(false)
-    console.log(JSON.stringify(events).slice(0, 2000))
     const logs = events.filter(event => event.t === 'log').map(event => (event as { text: string }).text)
     // ① 那条命令本身在日志里(没有它,谁也不知道是哪一步在跑什么)。
     expect(logs.some(line => line.includes('plugin') && line.includes('add'))).toBe(true)
@@ -101,7 +100,9 @@ describe('安装器的事件流与日志', () => {
     expect(logs.some(line => line.includes('pnpm was not found'))).toBe(true)
     // ④ 失败事件照旧带着人话与尾巴。
     const failed = events.find(event => event.t === 'fail') as { error: string, tail: readonly string[] } | undefined
-    expect(failed?.error).toContain('127')
+    expect(failed?.error).toContain('保存问题信息')
+    expect(failed?.error).not.toMatch(/127|profile|退出码/)
+    expect(events.some(event => event.t === 'log' && event.text.includes('127'))).toBe(true)
     expect(failed?.tail.length).toBeGreaterThan(0)
   })
 

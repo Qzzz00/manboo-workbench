@@ -1,3 +1,4 @@
+import { removeOwnedPreviewBlock } from './previewProfile.mjs'
 /**
  * 一键装(2026-09-17,登录台关 1 的另一半)。Ben 09-17 拍板:**安装器真的要能装**。
  *
@@ -48,7 +49,11 @@ const DEFAULT_BUILD_TIMEOUT_MS = 10 * 60_000
 const MAX_JOBS = 20
 
 /** 一步失败时抛它:message 是给 Ben 看的人话,原始输出由作业自己带。 */
-export class SetupStepError extends Error {}
+import { ProfileRecoveryError, hasProfileStoreMismatch, repairProfileStore, resumeProfileStoreRecovery, completeProfileStoreRecovery } from './profileStoreRecovery.ts'
+
+export class SetupStepError extends Error {
+  constructor(message: string, readonly code?: string) { super(message) }
+}
 
 export interface SetupInstallDeps {
   io: SetupIo
@@ -204,7 +209,8 @@ export function createSetupInstaller(deps: SetupInstallDeps): SetupInstaller {
       }
       catch (error) {
         view.state = 'failed'
-        view.error = error instanceof SetupStepError
+        if ((error instanceof SetupStepError || error instanceof ProfileRecoveryError) && error.code !== undefined) view.errorCode = error.code
+        view.error = error instanceof SetupStepError || error instanceof ProfileRecoveryError
           ? error.message
           : `没预料到的错:${error instanceof Error ? error.message : String(error)}`
       }
@@ -542,6 +548,17 @@ async function resolveRuntimeLockPair(ctx: StepCtx): Promise<DshRuntimeLockPair>
  * 4. **第 3 步失败就把第 2 步换回去**。这是这个函数存在的全部理由:两次 rename 之间是唯一
  *    "没有 runtime"的瞬间,失败后必须回到一个能启动的状态,而不是留一台起不来的机器。
  */
+/** Reuse the existing rollback tree when a previous process stopped between renames. */
+export async function resumeInterruptedRuntime(io: SetupIo, current: string, previous: string): Promise<void> {
+  if (await io.stat(current) || !await io.stat(previous)) return
+  if (!await io.stat(`${previous}/node_modules/@deepseek-ai/dsh/lib/bin.js`)) {
+    throw new SetupStepError('上次安装留下的恢复文件还无法确认，已停止修改。请查看问题信息并联系支持。', 'INSTALLER_RECOVERY_MANUAL')
+  }
+  if (!(await io.rename(previous, current)).ok) {
+    throw new SetupStepError('上次安装的文件未能恢复，原有文件仍保留。请查看问题信息并联系支持。', 'INSTALLER_RECOVERY_MANUAL')
+  }
+}
+
 export async function swapRuntime(ctx: StepCtx): Promise<void> {
   const { runtimeDir, runtimeNextDir, runtimePrevDir } = ctx.paths
 
@@ -798,7 +815,7 @@ export const PROFILE_MODELS_ONBOARDING_BLOCK = `# 首次使用不弹${PROFILE_MO
 `
 
 export function renderProfilePatch(existing?: string): string {
-  const base = existing ?? '# 工作台登录台生成(可以继续往下加别的补丁)。\n'
+  const base = removeOwnedPreviewBlock(existing ?? '# 工作台登录台生成(可以继续往下加别的补丁)。\n')
   let out = base.endsWith('\n') ? base : `${base}\n`
   /**
    * 老机器上 cookie 那一行的 id 是错的(见 `PROFILE_COOKIE_ROW_ID` 的注释:一直没生效过)。
@@ -1047,6 +1064,7 @@ const STEPS: Record<SetupInstallStep, (ctx: StepCtx) => Promise<StepResult>> = {
    */
   async runtime(ctx) {
     const { runtimeDir, runtimeNextDir } = ctx.paths
+    await resumeInterruptedRuntime(ctx.io, runtimeDir, ctx.paths.runtimePrevDir)
 
     // ⓪ 用哪一对锁定清单:热更新传下下来的那一对,别的路子用插件里编进来的那一对。
     //    三处(写清单、判幂等、核版本)必须用**同一对** —— 用混了会出现
@@ -1200,7 +1218,8 @@ const STEPS: Record<SetupInstallStep, (ctx: StepCtx) => Promise<StepResult>> = {
     // 转手给 pnpm,机器上没有就回 127 —— 这一段保证那件事跟用户装没装过 Homebrew 无关。
     await ensurePnpm(ctx)
 
-    ctx.note('装进 profile web')
+    await resumeProfileStoreRecovery(ctx.io, ctx.paths.profileDir)
+    ctx.note('正在准备工作台，请稍候。')
     /**
      * `dsh plugin add` 转手给 pnpm,而 pnpm 要去 registry 取这个插件的 **peer 依赖**
      * (2026-09-27 隔离环境实测:96 个包、约 37MB)。所以这一步**是要联网的**,
@@ -1216,15 +1235,39 @@ const STEPS: Record<SetupInstallStep, (ctx: StepCtx) => Promise<StepResult>> = {
     ]
     const addOptions = { cwd, env: dshEnv(ctx.paths), timeoutMs: ctx.buildTimeoutMs }
     ctx.log(`$ ${addCommand.join(' ')}`)
-    const added = await ctx.io.exec(addCommand, { ...addOptions, onLine: line => ctx.log(line) })
-    if (!added.ok) {
-      ctx.note('官方源这一趟没成,换国内镜像再试一次')
-      ctx.log(`装进 profile 没成(退出码 ${added.code}),换 ${NPM_MIRROR_REGISTRY} 再试一次`)
-      await run(ctx, [...addCommand, `--registry=${NPM_MIRROR_REGISTRY}`], {
-        ...addOptions,
-        why: `装进 profile 失败(官方源退出码 ${added.code},换国内镜像也没成)`,
-      })
+    let repaired = false
+    const attempt = async (command: string[]) => {
+      let result = await ctx.io.exec(command, { ...addOptions, onLine: line => ctx.log(line) })
+      if (!result.ok && hasProfileStoreMismatch(result.out) && !repaired) {
+        repaired = true
+        try {
+          await repairProfileStore({
+            io: ctx.io, profileDir: ctx.paths.profileDir, pnpmBin: ctx.paths.pnpmBin,
+            env: addOptions.env, timeoutMs: ctx.buildTimeoutMs, note: ctx.note, log: ctx.log,
+          })
+        }
+        catch (error) {
+          throw new SetupStepError(error instanceof Error ? error.message : '自动修复未能完成，请保存问题信息并联系安装包提供方。', error instanceof ProfileRecoveryError ? error.code : undefined)
+        }
+        result = await ctx.io.exec(command, { ...addOptions, onLine: line => ctx.log(line) })
+      }
+      if (!result.ok && hasProfileStoreMismatch(result.out)) {
+        ctx.log(result.out)
+        throw new SetupStepError('自动修复后仍未能完成安装。请保存问题信息并联系安装包提供方，无需反复重试。')
+      }
+      return result
     }
+    const added = await attempt(addCommand)
+    if (!added.ok) {
+      ctx.note('正在尝试另一个下载地址，请稍候。')
+      ctx.log(`Plugin add failed (${added.code}); retry registry ${NPM_MIRROR_REGISTRY}`)
+      const mirrored = await attempt([...addCommand, `--registry=${NPM_MIRROR_REGISTRY}`])
+      if (!mirrored.ok) {
+        ctx.log(mirrored.out)
+        throw new SetupStepError('安装未能完成。请稍后继续安装；如果仍未成功，请保存问题信息并联系安装包提供方。')
+      }
+    }
+    await completeProfileStoreRecovery(ctx.io, ctx.paths.profileDir)
     ctx.note(`装好了(${tarball})。要最后点一次「重启」才生效。`)
   },
 

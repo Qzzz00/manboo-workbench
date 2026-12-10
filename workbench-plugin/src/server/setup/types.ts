@@ -160,6 +160,8 @@ export interface SetupJobView {
   note?: string
   /** 失败原因,人话。成功时缺席。 */
   error?: string
+  /** Optional stable category for actionable installer guidance. */
+  errorCode?: string
   /** 原始输出的**尾 20 行**。失败时它是唯一能照着查的东西。 */
   tail: readonly string[]
   /** web_login 那一步回的带 token 地址;别的步骤缺席。 */

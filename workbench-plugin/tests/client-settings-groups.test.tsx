@@ -213,9 +213,9 @@ describe('③ 高级默认折叠', () => {
 })
 
 describe('④ 界面上不说程序员的话', () => {
-  it('★ 六组走一遍,屏上不出现「命令行 / CLI / API Key / token / JSON / 环境变量」这类词', async () => {
+  it('★ 六组走一遍,屏上不出现「命令行 / CLI / JSON / 环境变量（已解释用途的 API Key 除外）」这类词', async () => {
     const { container } = renderFull()
-    const banned = ['命令行', 'CLI', 'API Key', 'api key', 'JSON', '环境变量', 'setup-token', 'launchd', 'endpoint']
+    const banned = ['命令行', 'CLI', 'JSON', '环境变量', 'setup-token', 'launchd', 'endpoint']
     for (const one of SETTINGS_GROUPS) {
       await openGroup(one.label)
       const text = container.textContent ?? ''

@@ -21,6 +21,11 @@ export interface ModelUsageView {
 }
 
 export interface ModelStatusView {
+  /** 仅由独立验收宿主注入；正式服务不提供此标记。 */
+  acceptance_fixture?: boolean
+  current_model?: string
+  own_connection?: 'missing' | 'saved' | 'verified' | 'error' | 'quota' | undefined
+  relay_connection?: 'missing' | 'saved' | 'verified' | 'error' | 'quota' | undefined
   mode: ModelMode
   relay_url: string
   relay_token_configured: boolean
@@ -38,7 +43,8 @@ export interface ModelStatusView {
 }
 
 export const EMPTY_MODEL_STATUS: ModelStatusView = {
-  mode: 'relay',
+  mode: 'own',
+  relay_configured: false,
   relay_url: '',
   relay_token_configured: false,
   own_key_configured: false,
@@ -52,9 +58,13 @@ function toView(body: unknown): ModelStatusView {
   const usage = raw.usage as Record<string, unknown> | undefined
   const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
   return {
+    ...(raw.acceptance_fixture === true ? { acceptance_fixture: true } : {}),
+    ...(typeof raw.current_model === 'string' ? { current_model: raw.current_model } : {}),
+    own_connection: raw.own_connection as ModelStatusView['own_connection'],
+    relay_connection: raw.relay_connection as ModelStatusView['relay_connection'],
     mode: raw.mode === 'own' ? 'own' : 'relay',
     relay_url: typeof raw.relay_url === 'string' ? raw.relay_url : '',
-    ...(raw.relay_configured === false ? { relay_configured: false } : {}),
+    relay_configured: raw.relay_configured === true || (raw.relay_configured !== false && typeof raw.relay_url === 'string' && raw.relay_url !== ''),
     relay_token_configured: raw.relay_token_configured === true,
     own_key_configured: raw.own_key_configured === true,
     own_base_url: typeof raw.own_base_url === 'string' ? raw.own_base_url : '',
@@ -220,4 +230,41 @@ export function usagePercent(usage: ModelUsageView): number {
     : [usage.used_tokens, usage.daily_token_limit]
   if (limit <= 0) return 0
   return Math.max(0, Math.min(100, Math.round((used / limit) * 100)))
+}
+
+/** 验证阶段可以取消；启用阶段短暂锁定按钮，避免把已提交的切换误报为取消。 */
+export async function connectModel(baseUrl: string, candidate: {
+  mode: ModelMode, key?: string, own_base_url?: string, own_model?: string,
+}, options: { signal: AbortSignal, onActivating: () => void }, fetchImpl: typeof fetch = fetch): Promise<ModelUpdateView> {
+  const response = await fetchImpl(`${baseUrl}/model/verify`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(candidate), signal: options.signal,
+  })
+  const result = await response.json() as { ok?: boolean, message?: string, error?: string, ticket?: string }
+  if (!response.ok || !result.ok || !result.ticket) throw new Error(result.message ?? result.error ?? '连接未成功，请重试。')
+  options.signal.throwIfAborted()
+  options.onActivating()
+  return post(baseUrl, '/model/activate', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket: result.ticket }),
+  }, fetchImpl)
+}
+export function modelSourceLine(status: ModelStatusView): string {
+  // Reserved local review provider; normal localhost gateways still show their actual model source.
+  if (status.mode === 'own' && status.own_model === 'stage4-simulation') {
+    try { if (new URL(status.own_base_url ?? '').hostname === '127.0.0.1') return '模拟体验：本地规则回复，不调用真实 AI，不产生 API 费用。Claude、Codex、Kimi 资料均为虚构测试文件，未读取你的私人记录。' } catch { /* invalid endpoints use the normal status below */ }
+  }
+  if (status.acceptance_fixture === true) {
+    try { if (new URL(status.own_base_url).hostname === '127.0.0.1') return '独立验收：使用真实 AI；Claude、Codex、Kimi 资料均为虚构测试文件，未读取你的私人记录。' } catch { /* invalid test endpoint uses ordinary source text */ }
+  }
+  if (!status.ready) return '尚未连接 AI 服务'
+  return status.mode === 'relay' ? `当前使用：Manboo 提供的 AI 服务${status.current_model ? ` · ${status.current_model}` : ' · 模型以服务实际返回为准'} · 使用 Manboo 服务额度`
+    : `当前使用：${status.current_model || status.own_model || '自有 AI 服务'} · 使用自己的 API · 费用由你的服务商账户承担`
+}
+export function connectionLabel(status: ModelStatusView, mode: ModelMode): string {
+  const connection = mode === 'own' ? status.own_connection : status.relay_connection
+  if (connection === 'quota') return '额度不足'
+  if (connection === 'error') return '连接异常'
+  if (status.mode === mode && status.ready) return connection === 'verified' ? '当前正在使用 · 已验证' : '当前正在使用 · 尚无验证记录'
+  if (connection === 'verified') return '已验证，未启用'
+  return (mode === 'own' ? status.own_key_configured : status.relay_token_configured) ? '已保存，未验证' : '未配置'
 }

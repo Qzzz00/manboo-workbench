@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import { SEEDED_DEFAULT_MODEL } from './setup/paths.ts'
 import type { LiveConfigRequest, LiveConfigRollback } from './dshLiveConfig.ts'
 /**
@@ -16,7 +17,7 @@ import type { LiveConfigRequest, LiveConfigRollback } from './dshLiveConfig.ts'
  * 令牌只在三个地方存在:model.json(0600)、`~/.dsh/.env`(交给 DSH 用)、内存。
  * 任何返回给浏览器的东西里都没有它(`modelStatusOf` 只回布尔),日志里也没有。
  */
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { loadCredentials } from './credentials.ts'
 import { DSH_OWN_KEY_ENV, DSH_OWN_PROVIDER, DSH_RELAY_PROVIDER, DSH_RELAY_TOKEN_ENV, removeEnvLine, upsertEnvLine } from './dshModelSettings.ts'
@@ -120,13 +121,23 @@ export interface ModelAutoSetupResult extends ModelUpdateResult {
   skipped?: 'no_relay' | 'own_mode' | 'already_linked' | 'own_key'
 }
 
+export interface ModelCandidate {
+  mode: 'own' | 'relay'
+  key?: string
+  own_base_url?: string
+  own_model?: string
+}
+export interface ModelVerification { ok: boolean, message: string, ticket?: string }
 export interface ModelService {
+  verify: (candidate: ModelCandidate, signal?: AbortSignal) => Promise<ModelVerification>
+  activate: (ticket: string) => Promise<ModelUpdateResult>
   status: () => Promise<ModelStatusView>
   /**
    * 接没接上(= `status().ready`),**只看配置、不走网络**(2026-10-21)。`status()` 还要去中转查今天的用量,
    * 挂在每秒一拍的 `/state` 上的那几处(引导三件事)只要这一格,用它。
    */
   ready: () => Promise<boolean>
+  readiness?: () => Promise<'ready' | 'missing' | 'error'>
   update: (patch: {
     mode: 'relay' | 'own'
     relay_url?: string
@@ -293,6 +304,18 @@ export function createModelService(options: ModelServiceOptions): ModelService {
   /** 正在查的那一趟(2026-10-21):并发来问的共用它,不每人各发一趟。 */
   let usageInflight: Promise<Awaited<ReturnType<typeof fetchRelayUsage>>> | undefined
 
+  async function saveOwnKey(key: string): Promise<void> {
+    const keys = await loadCredentials(options.credentialFile)
+    if (key) keys.deepseek = key
+    else delete keys.deepseek
+    const temp = `${options.credentialFile}.${randomUUID()}.tmp`
+    await mkdir(dirname(options.credentialFile), { recursive: true })
+    try {
+      await writeFile(temp, JSON.stringify({ keys }), { mode: 0o600 })
+      await rename(temp, options.credentialFile)
+    } finally { await unlink(temp).catch(() => undefined) }
+  }
+
   async function ownKeyOf(): Promise<string | undefined> {
     return (await loadCredentials(options.credentialFile)).deepseek
   }
@@ -311,6 +334,8 @@ export function createModelService(options: ModelServiceOptions): ModelService {
     config: ModelConfig,
     ownKey?: string,
     previous?: ModelConfig,
+    previousKey?: string,
+    explicitModel = false,
   ): Promise<{ rollback?: LiveConfigRollback, hints: string[], switched: boolean, prevProvider?: string, prevModel?: string, restartRequired?: boolean }> {
     if (options.dshHome === undefined) return { hints: [], switched: false }
     const store = createDshSettingsStore({
@@ -347,9 +372,9 @@ export function createModelService(options: ModelServiceOptions): ModelService {
         ? await store.applyOwnKey(config.dsh_prev_provider, { baseUrl: own.baseUrl, model: own.model })
         : ownModelCustom
           ? await store.applyOwnKey(config.dsh_prev_provider, { model: own.model })
-          : restoringPrevModel
+          : restoringPrevModel && !explicitModel
             ? await store.applyOwnKey(config.dsh_prev_provider, { model: config.dsh_prev_model as string })
-            : await store.applyOwnKey(config.dsh_prev_provider)
+            : await store.applyOwnKey(config.dsh_prev_provider, ...(explicitModel ? [{ model: own.model }] : []))
 
     if (edit.ok && edit.rollback?.previousDefault !== undefined) before = edit.rollback.previousDefault
     if (!edit.ok) {
@@ -368,14 +393,19 @@ export function createModelService(options: ModelServiceOptions): ModelService {
         if (keys !== undefined) {
           if (previous.mode === 'relay' && previous.relay_token !== undefined) await keys.set(DSH_RELAY_TOKEN_ENV, previous.relay_token)
           else await keys.unset(DSH_RELAY_TOKEN_ENV)
-          if (previous.mode === 'own' && ownEndpointOf(previous).baseUrl !== OWN_DEFAULT_BASE_URL && ownKey !== undefined) await keys.set(DSH_OWN_KEY_ENV, ownKey)
+          if (previous.mode === 'own' && ownEndpointOf(previous).baseUrl !== OWN_DEFAULT_BASE_URL && previousKey !== undefined) await keys.set(DSH_OWN_KEY_ENV, previousKey)
           else await keys.unset(DSH_OWN_KEY_ENV)
+          if (previousKey !== undefined) await keys.set('DEEPSEEK_API_KEY', previousKey)
+          else if (config.mode === 'own' && !ownEndpointCustom) await keys.unset('DEEPSEEK_API_KEY')
         }
       }
     }
     // 桥接用的 Key：调用方没给就从 credentials.json 取,避免「没传 ownKey」的调用把已有的 Key 误收走。
     const bridgeKey = ownKey ?? (await ownKeyOf().catch(() => undefined))
     try {
+      if (config.mode === 'own' && !ownEndpointCustom && ownKey !== undefined && options.dshCredentials !== undefined) {
+        if (!(await storeInDsh('DEEPSEEK_API_KEY', ownKey))) throw new Error('MODEL_CREDENTIAL_APPLICATION_FAILED')
+      }
       if (config.mode === 'relay') {
         // 中转值班:自己端点那把 Key 从 .env 与凭据服务里收走(下次切回来再写)。
         try { await options.dshCredentials?.()?.unset(DSH_OWN_KEY_ENV) }
@@ -512,8 +542,11 @@ export function createModelService(options: ModelServiceOptions): ModelService {
 
   async function statusOf(config: ModelConfig): Promise<ModelStatusView> {
     const ownConfigured = (await ownKeyOf()) !== undefined
+    const connections = await connectionStatus(config)
+    const runtime = options.dshHome === undefined ? undefined : await createDshSettingsStore({ dshHome: options.dshHome }).readDefaultModel().catch(() => undefined)
+    const currentModel = runtime?.model ?? (config.mode === 'own' ? ownEndpointOf(config).model : undefined)
     if (config.mode !== 'relay' || config.relay_token === undefined) {
-      return modelStatusOf(config, ownConfigured)
+      return { ...modelStatusOf(config, ownConfigured), ...connections, ...(currentModel === undefined ? {} : { current_model: currentModel }) }
     }
     const fresh = usageCache !== undefined && now() - usageCache.at < USAGE_TTL_MS
     let result: Awaited<ReturnType<typeof fetchRelayUsage>>
@@ -525,8 +558,8 @@ export function createModelService(options: ModelServiceOptions): ModelService {
       result = await usageInflight
     }
     return result.ok
-      ? modelStatusOf(config, ownConfigured, result.usage)
-      : modelStatusOf(config, ownConfigured, undefined, result.error)
+      ? { ...modelStatusOf(config, ownConfigured, result.usage), ...connections, ...(currentModel === undefined ? {} : { current_model: currentModel }) }
+      : { ...modelStatusOf(config, ownConfigured, undefined, result.error), ...connections, ...(currentModel === undefined ? {} : { current_model: currentModel }) }
   }
 
   function sameTarget(a: { provider: string, model?: string, prevModel?: string }, b: typeof a): boolean {
@@ -561,6 +594,7 @@ export function createModelService(options: ModelServiceOptions): ModelService {
       own_model?: string
     },
     force: boolean,
+    verified?: { config: ModelConfig, key?: string },
   ): Promise<ModelUpdateResult> {
     const current = await loadModelConfig(options.modelFile)
     if (pendingRecovery !== undefined) {
@@ -583,12 +617,13 @@ export function createModelService(options: ModelServiceOptions): ModelService {
       return { ok: false, status: await statusOf(current), hints: [], error: NO_RELAY_MODEL_ERROR, code: 'no_relay' }
     }
 
-    const issued = await ensureToken(next, force)
+    const oldKey = await ownKeyOf()
+    const issued = verified === undefined ? await ensureToken(next, force) : { config: verified.config, hints: [] }
     next = issued.config
 
-    const dsh = await applyToDsh(next, await ownKeyOf().catch(() => undefined), current)
-    if (!dsh.switched && options.liveReconcile !== undefined) {
-      applicationFailed = true
+    const dsh = await applyToDsh(next, verified?.key ?? oldKey, current, oldKey, verified !== undefined)
+    if (!dsh.switched && (options.liveReconcile !== undefined || (verified !== undefined && options.dshHome !== undefined))) {
+      applicationFailed = verified === undefined
       return { ok: false, status: await statusOf(current), hints: dsh.hints, error: '事务官未完成模型切换，选择没有保存。' }
     }
     if (dsh.prevProvider !== undefined && patch.mode === 'relay' && dsh.prevProvider !== 'workbench-relay') {
@@ -621,7 +656,7 @@ export function createModelService(options: ModelServiceOptions): ModelService {
     const recoverApplication = async (selections?: ModelRetargetRollback): Promise<boolean> => {
       pendingRecovery = async () => {
         if (dsh.rollback !== undefined) await dsh.rollback()
-        else if (!(await applyToDsh(current, await ownKeyOf().catch(() => undefined))).switched) throw new Error('MODEL_RUNTIME_ROLLBACK_FAILED')
+        else if (!(await applyToDsh(current, oldKey)).switched) throw new Error('MODEL_RUNTIME_ROLLBACK_FAILED')
         await selections?.()
       }
       try { await pendingRecovery(); pendingRecovery = undefined; return true }
@@ -630,14 +665,16 @@ export function createModelService(options: ModelServiceOptions): ModelService {
     let rollbackSelections: ModelRetargetRollback | void = undefined
     try {
       const restored = next.mode === 'own' && current.dsh_prev_model !== undefined && next.dsh_prev_model === undefined
-      const changed = restored || !sameTarget(dshTargetOf(current), dshTargetOf(next))
+      const changed = restored || (verified !== undefined && next.mode === 'own' && dsh.prevModel !== ownEndpointOf(next).model) || !sameTarget(dshTargetOf(current), dshTargetOf(next))
       if (changed && dsh.switched) {
         // 会话跟随的是这次被覆盖的官方选择；最终恢复用的 R 不能代替此次 A→B 的 A。
         // 同值保存保留上次来源，失败时这份候选与模式一起不落盘。
         next = { ...next }
         delete next.dsh_alignment_prev_model
         if (dsh.prevProvider === 'deepseek-official' && dsh.prevModel !== undefined) next.dsh_alignment_prev_model = dsh.prevModel
-        const change = restored
+        const change = verified !== undefined && next.mode === 'own'
+          ? { ...dshTargetOf(next), model: ownEndpointOf(next).model }
+          : restored
           ? { ...dshTargetOf(next), model: current.dsh_prev_model as string }
           : dshTargetOf(next)
         rollbackSelections = await options.onModelTargetChanged?.(change)
@@ -646,13 +683,25 @@ export function createModelService(options: ModelServiceOptions): ModelService {
     catch (error) {
       applicationFailed = true
       const restored = await recoverApplication(error instanceof ModelRetargetError ? error.rollback : undefined)
+      if (verified !== undefined && restored) applicationFailed = false
       return { ok: false, status: await statusOf(current), hints: [],
         error: restored ? '会话未能切到新模型，选择没有保存，请重试。' : '会话切换失败，运行时恢复也未完成，请重试模型设置后再发送。' }
     }
-    try { await saveModelConfig(options.modelFile, next) }
+    let credentialWritten = false
+    let credentialsRestored = true
+    try {
+      if (verified !== undefined && await ownKeyOf() !== oldKey) throw new Error('MODEL_CONFIG_CHANGED')
+      if (verified?.key !== undefined) { await saveOwnKey(verified.key); credentialWritten = true }
+      await saveModelConfig(options.modelFile, next)
+    }
     catch (error) {
       applicationFailed = true
+      if (credentialWritten) {
+        try { await saveOwnKey(oldKey ?? '') }
+        catch { credentialsRestored = false }
+      }
       const selectionsRestored = await recoverApplication(rollbackSelections || undefined)
+      if (verified !== undefined && selectionsRestored && credentialsRestored) applicationFailed = false
       return {
         ok: false,
         status: await statusOf(current),
@@ -766,9 +815,133 @@ export function createModelService(options: ModelServiceOptions): ModelService {
     return { ...result, attempted: true }
   }
 
+  async function probe(endpoint: ReturnType<typeof modelEndpointOf>, signal?: AbortSignal): Promise<ModelVerification> {
+    if (signal?.aborted) return { ok: false, message: '已取消，原有服务未改变。' }
+      const model = endpoint.model ?? OWN_DEFAULT_MODEL
+      try {
+        const res = await fetchImpl(`${endpoint.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${endpoint.key}` },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: 'user', content: '用一句不超过十五个字的话,只说「在,说」两个字加上一个标点。' }],
+            max_tokens: 128,
+            temperature: 0,
+            // 探测只需短答，避免思考先耗尽输出额度；其它兼容模型不接收这个专用参数。
+            ...(/^deepseek-/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
+          }),
+          signal: signal === undefined ? AbortSignal.timeout(20_000) : AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+        })
+        if (!res.ok) {
+          const hint = res.status === 401 ? '密钥未通过验证,请确认密钥属于所选服务，重新复制后再连接。'
+            : res.status === 402 ? '服务报告额度不足,请到服务商控制台查看余额或套餐。'
+              : res.status === 403 ? '服务拒绝了访问,请到服务商控制台检查账号与模型权限。'
+                : res.status === 404 ? '没有找到请求的接口或模型,请按服务商说明核对地址与模型名。'
+                  : res.status === 429 ? '请求受到限制,请稍后重试;若持续出现,到服务商控制台查看限额。'
+                    : res.status >= 500 ? '模型服务暂时异常,请稍后重试。'
+                      : '服务拒绝了请求参数,请核对服务商支持的接口与模型名;仍失败请反馈问题。'
+          return { ok: false, message: `模型服务返回 ${res.status}:${hint}` }
+        }
+        const body = await res.json().catch(() => ({})) as { choices?: { finish_reason?: string, message?: { content?: unknown } }[] }
+        const choice = body.choices?.[0]
+        const content = choice?.message?.content
+        if (typeof content !== 'string' || content.trim() === '') {
+          return { ok: false, message: choice?.finish_reason === 'length'
+            ? '模型服务已响应,但本次测试达到输出长度上限仍未返回正文。请重试，或联系服务商检查模型是否支持文字回复。'
+            : '模型服务已响应,但本次测试回了空内容。请重试，或联系服务商检查模型是否支持文字回复。' }
+        }
+        return { ok: true, message: '连接已验证。' }
+      }
+      catch (error) {
+        if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+          return { ok: false, message: '这次测试等待回复超时,请稍后重试;若持续出现,检查网络或服务商状态。' }
+        }
+        return { ok: false, message: '这次没能完成模型测试,请检查服务地址与网络后重试;若持续出现,请反馈问题。' }
+      }
+  }
+  // 验证票只在本机内存短暂保留，不包含在状态接口，不落盘保存草稿密钥。
+  const candidates = new Map<string, { config: ModelConfig, key?: string, stamp: string, expires: number }>()
+  const fingerprint = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+  const stampOf = async (): Promise<string> => fingerprint([
+    await readTextOr(options.modelFile, ''), await ownKeyOf(),
+    options.dshHome === undefined ? undefined : await createDshSettingsStore({ dshHome: options.dshHome }).readDefaultModel(),
+  ])
+  const verificationFile = `${options.modelFile}.verification.json`
+  type Check = { stamp: string, state: 'verified' | 'error' | 'quota', message: string }
+  const sourceStamp = (config: ModelConfig, key?: string): string => fingerprint(config.mode === 'own'
+    ? [config.mode, ownEndpointOf(config), key] : [config.mode, config.relay_url, config.relay_token])
+  async function remember(config: ModelConfig, key: string | undefined, result: ModelVerification): Promise<void> {
+    let checks: Record<string, Check> = {}
+    try { checks = JSON.parse(await readFile(verificationFile, 'utf8')) } catch { /* 初次验证 */ }
+    checks[config.mode] = { stamp: sourceStamp(config, key), state: result.ok ? 'verified' : result.message.includes('402') ? 'quota' : 'error', message: result.message }
+    await mkdir(dirname(verificationFile), { recursive: true })
+    await writeFile(verificationFile, JSON.stringify(checks), { mode: 0o600 })
+  }
+  async function connectionStatus(config: ModelConfig): Promise<Pick<ModelStatusView, 'own_connection' | 'relay_connection'>> {
+    let checks: Record<string, Check> = {}
+    try { checks = JSON.parse(await readFile(verificationFile, 'utf8')) } catch { /* 旧配置不强制复验 */ }
+    const key = await ownKeyOf()
+    const state = (mode: 'own' | 'relay') => {
+      const configured = mode === 'own' ? key !== undefined : config.relay_token !== undefined
+      if (!configured) return 'missing' as const
+      return checks[mode]?.stamp === sourceStamp({ ...config, mode }, key) ? checks[mode]!.state : 'saved' as const
+    }
+    return { own_connection: state('own'), relay_connection: state('relay') }
+  }
+  async function verify(candidate: ModelCandidate, signal?: AbortSignal): Promise<ModelVerification> {
+    if (signal?.aborted) return { ok: false, message: '已取消，原有服务未改变。' }
+    const current = await loadModelConfig(options.modelFile)
+    const stamp = await stampOf()
+    let config = { ...current, mode: candidate.mode,
+      ...(candidate.own_base_url === undefined ? {} : { own_base_url: candidate.own_base_url }),
+      ...(candidate.own_model === undefined ? {} : { own_model: candidate.own_model }) }
+    const key = candidate.key?.trim() || await ownKeyOf()
+    if (config.mode === 'relay') {
+      if (!relayConfigured(config)) return { ok: false, message: '当前安装版本未提供 Manboo AI 服务，请连接自己的 AI 服务。' }
+      config = (await ensureToken(config, false)).config
+    }
+    const endpoint = modelEndpointOf(config, key)
+    if (config.mode === 'relay' && options.dshHome !== undefined) {
+      const runtime = await createDshSettingsStore({ dshHome: options.dshHome }).readDefaultModel()
+      // 验证即将交给事务官的模型，不能用默认模型的成功替另一模型背书。
+      const prior = dshTargetOf(current)
+      endpoint.model = current.mode === 'own' && prior.model !== undefined && runtime?.provider === prior.provider && runtime.model === prior.model
+        ? current.dsh_prev_model ?? SEEDED_DEFAULT_MODEL : runtime?.model ?? OWN_DEFAULT_MODEL
+    }
+    if (!endpoint.ready) return { ok: false, message: config.mode === 'own' ? '请先粘贴 API Key，再连接并验证。' : '暂时无法连接 Manboo 服务，请重试或使用自己的 AI 服务。' }
+    const result = await probe(endpoint, signal)
+    if (signal?.aborted) return { ok: false, message: '已取消，原有服务未改变。' }
+    // 失败草稿不污染当前服务的状态；只有同一配置的检查才更新连接结果。
+    if (result.ok || sourceStamp(current, await ownKeyOf()) === sourceStamp(config, key)) await remember(config, key, result)
+    if (!result.ok) return result
+    for (const [id, item] of candidates) if (item.expires <= now()) candidates.delete(id)
+    if (candidates.size >= 8) candidates.delete(candidates.keys().next().value!)
+    const ticket = randomUUID()
+    candidates.set(ticket, { config, ...(key === undefined ? {} : { key }), stamp, expires: now() + 60_000 })
+    setTimeout(() => candidates.delete(ticket), 60_000).unref()
+    return { ...result, ticket }
+  }
+  async function activate(ticket: string): Promise<ModelUpdateResult> {
+    const candidate = candidates.get(ticket); candidates.delete(ticket)
+    if (candidate === undefined || candidate.expires <= now() || candidate.stamp !== await stampOf()) {
+      return { ok: false, status: await statusOf(await loadModelConfig(options.modelFile)), hints: [], error: '配置已变化或验证已过期，请重新连接并验证。' }
+    }
+    return applyMode({ mode: candidate.config.mode }, false, candidate)
+  }
+
+  async function readiness(): Promise<'ready' | 'missing' | 'error'> {
+    const config = await loadModelConfig(options.modelFile)
+    const connections = await connectionStatus(config)
+    const check = config.mode === 'own' ? connections.own_connection : connections.relay_connection
+    if (applicationFailed || check === 'error' || check === 'quota') return 'error'
+    return modelStatusOf(config, (await ownKeyOf()) !== undefined).ready ? 'ready' : 'missing'
+  }
   return {
+    verify: (candidate, signal) => serialize(() => verify(candidate, signal)),
+    activate: ticket => serialize(() => activate(ticket)),
     status: async () => statusOf(await loadModelConfig(options.modelFile)),
-    ready: async () => modelStatusOf(await loadModelConfig(options.modelFile), (await ownKeyOf()) !== undefined).ready,
+    readiness,
+    ready: async () => await readiness() === 'ready',
     update: patch => serialize(() => applyMode(patch, false)),
     reissue: () => serialize(async () => {
       const current = await loadModelConfig(options.modelFile)
@@ -805,7 +978,16 @@ export function createModelService(options: ModelServiceOptions): ModelService {
     endpoint: async () => modelEndpointOf(await loadModelConfig(options.modelFile), await ownKeyOf()),
     target: async () => {
       if (applicationFailed) throw new Error('MODEL_APPLICATION_FAILED')
-      return dshTargetOf(await loadModelConfig(options.modelFile))
+      const config = await loadModelConfig(options.modelFile)
+      const target = dshTargetOf(config)
+      // 设置页和 DSH 是两份存储。首次对话与每次续聊都先落实当前凭据，不只检查工作台那份。
+      if (target.provider === 'deepseek-official' && options.dshCredentials !== undefined) {
+        const ownKey = await ownKeyOf()
+        if (ownKey !== undefined && !(await storeInDsh('DEEPSEEK_API_KEY', ownKey))) {
+          throw new Error('MODEL_CREDENTIAL_APPLICATION_FAILED')
+        }
+      }
+      return target
     },
     /**
      * 「试一下」(2026-10-23,卡「事务官换Key」):用此刻该用的端点与模型名打一句话。
@@ -819,32 +1001,8 @@ export function createModelService(options: ModelServiceOptions): ModelService {
           ? { ok: false, message: '还没填自己的密钥:在「各家的登录与密钥」里填完,再回来试。' }
           : { ok: false, message: '模型服务还没接上:先领工作台的凭证,或切到自己的账号。' }
       }
-      const model = endpoint.model ?? OWN_DEFAULT_MODEL
-      try {
-        const res = await fetchImpl(`${endpoint.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${endpoint.key}` },
-          body: JSON.stringify({
-            model,
-            messages: [{ role: 'user', content: '用一句不超过十五个字的话,只说「在,说」两个字加上一个标点。' }],
-            max_tokens: 40,
-            temperature: 0,
-          }),
-          signal: AbortSignal.timeout(20_000),
-        })
-        if (!res.ok) {
-          return { ok: false, message: `模型服务没接成(回了 ${res.status}):看一下地址、密钥与模型名有没有填对。` }
-        }
-        const body = await res.json().catch(() => ({})) as { choices?: { message?: { content?: unknown } }[] }
-        const content = body.choices?.[0]?.message?.content
-        if (typeof content !== 'string' || content.trim() === '') {
-          return { ok: false, message: '模型回了空内容:它认这个地址,但模型名可能不对。' }
-        }
-        return { ok: true, message: content.trim() }
-      }
-      catch {
-        return { ok: false, message: '连不上这个模型服务:看一下地址有没有填对、这台电脑能不能上网。' }
-      }
+      return probe(endpoint)
+
     },
     /**
      * 首启在「图二」填完 DeepSeek Key 后桥接给 DSH 的 deepseek-official 路由。

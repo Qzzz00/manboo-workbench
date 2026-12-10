@@ -245,16 +245,16 @@ it.each(['session', 'save'] as const)('官方模型%s失败阻发并回滚，对
   const f = await fixture()
   const s = sessionFixture(f)
   const fs = await import('node:fs/promises')
-  const originalWriteFile = fs.writeFile
+  const originalRename = fs.rename
   let writeSpy: ReturnType<typeof vi.spyOn> | undefined
   try {
     expect((await s.service.update({ mode: 'own', own_base_url: OWN_DEFAULT_BASE_URL, own_model: flash })).ok).toBe(true)
     expect((await s.service.update({ mode: 'own', own_base_url: OWN_DEFAULT_BASE_URL, own_model: pro })).ok).toBe(true)
     const before = await readFile(f.modelFile, 'utf8')
     if (failure === 'session') s.reject(true)
-    else writeSpy = vi.spyOn(fs, 'writeFile').mockImplementation(async (file, data, options) => {
-      if (file === f.modelFile) throw new Error('save rejected')
-      return originalWriteFile(file, data, options)
+    else writeSpy = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (to === f.modelFile) throw new Error('save rejected')
+      return originalRename(from, to)
     })
     const patch = { mode: 'relay' as const }
     expect((await s.service.update(patch)).ok).toBe(false)
@@ -316,16 +316,16 @@ it.each(['save', 'partial'] as const)('真实pending：%s失败恢复确切已�
   const f = await fixture()
   const s = sessionFixture(f, true)
   const fs = await import('node:fs/promises')
-  const originalWriteFile = fs.writeFile
+  const originalRename = fs.rename
   let spy: ReturnType<typeof vi.spyOn> | undefined
   const official = (model: string) => ({ mode: 'own' as const, own_base_url: OWN_DEFAULT_BASE_URL, own_model: model })
   try {
     expect((await s.service.update(official('deepseek-flash'))).ok).toBe(true)
     s.select('official-other', 'deepseek-official', 'deepseek-flash')
     const before = await readFile(f.modelFile, 'utf8')
-    if (failure === 'save') spy = vi.spyOn(fs, 'writeFile').mockImplementation(async (file, data, options) => {
-      if (file === f.modelFile) throw new Error('save rejected')
-      return originalWriteFile(file, data, options)
+    if (failure === 'save') spy = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (to === f.modelFile) throw new Error('save rejected')
+      return originalRename(from, to)
     })
     else s.rejectAfter(2)
     expect((await s.service.update(official(pro))).ok).toBe(false)
@@ -349,14 +349,14 @@ it('pending回滚自身失败明确报错并拒发，后续设置先恢复旧选
   const f = await fixture()
   const s = sessionFixture(f, true)
   const fs = await import('node:fs/promises')
-  const originalWriteFile = fs.writeFile
+  const originalRename = fs.rename
   let spy: ReturnType<typeof vi.spyOn> | undefined
   const official = (model: string) => ({ mode: 'own' as const, own_base_url: OWN_DEFAULT_BASE_URL, own_model: model })
   try {
     expect((await s.service.update(official('deepseek-flash'))).ok).toBe(true)
-    spy = vi.spyOn(fs, 'writeFile').mockImplementation(async (file, data, options) => {
-      if (file === f.modelFile) throw new Error('save rejected')
-      return originalWriteFile(file, data, options)
+    spy = vi.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (to === f.modelFile) throw new Error('save rejected')
+      return originalRename(from, to)
     })
     s.rejectAfter(2) // B 选择成功，恢复 A 的那次选择失败。
     const failed = await s.service.update(official(pro))

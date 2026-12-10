@@ -104,7 +104,7 @@ async function serve(options: ServeOptions = {}) {
 describe('POST /onboarding/say', () => {
   it('会话没开 → 409 带人话;空 text 400', async () => {
     const { url } = await serve({ open: async () => 'sess-ob', say: async () => true })
-    expect(await post(url, '/onboarding/say', { text: '叫我 Ben' })).toMatchObject({ status: 409, body: { error: expect.stringContaining('引导会话还没开') } })
+    expect(await post(url, '/onboarding/say', { text: '叫我 Ben' })).toMatchObject({ status: 409, body: { code: 'onboarding_session_missing', accepted: false } })
     await post(url, '/onboarding/session', {})
     expect(await post(url, '/onboarding/say', { text: '   ' })).toMatchObject({ status: 400, body: { error: 'text 要是非空字符串' } })
   })
@@ -137,7 +137,7 @@ describe('POST /onboarding/say', () => {
   it('DSH 说这条会话没了(say 回 false)→ 409「重新开一次」', async () => {
     const { url } = await serve({ open: async () => 'sess-ob', say: async () => false })
     await post(url, '/onboarding/session', {})
-    expect(await post(url, '/onboarding/say', { text: 'x' })).toMatchObject({ status: 409, body: { error: expect.stringContaining('重新 POST /onboarding/session') } })
+    expect(await post(url, '/onboarding/say', { text: 'x' })).toMatchObject({ status: 409, body: { code: 'session_send_failed' } })
   })
   it('通道只能开不能续(老实现没有 say)→ 409 说清楚', async () => {
     const { url } = await serve({ open: async () => 'sess-ob' })

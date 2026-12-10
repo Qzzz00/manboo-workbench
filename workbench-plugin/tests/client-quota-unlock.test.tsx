@@ -121,8 +121,8 @@ describe('DeepSeek 那一格随 model.json 的 mode', () => {
   it('★没走中转又没填 Key → 一张解锁卡,两颗按钮,一个数字都没有', () => {
     render(<QuotaPanel quota={{ ...QUOTA, dsh: NOT_WIRED }} now={NOW} modelMode="own" onUnlock={() => {}} />)
     expect(screen.getByLabelText('DeepSeek 还没接上')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '用我们的服务(推荐)' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '填自己的 Key' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '连接 Manboo 服务' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '连接自己的 AI 服务' })).toBeTruthy()
     // 没接上就是没有数字:不拿 0、不拿上一次那笔钱糊弄。
     expect(screen.queryByText(/¥/)).toBeNull()
     // 也不该长得像报错。
@@ -132,9 +132,9 @@ describe('DeepSeek 那一格随 model.json 的 mode', () => {
   it('★两颗按钮各把去处交出去:一颗切中转,一颗开「模型服务」那一节', () => {
     const onUnlock = vi.fn()
     render(<QuotaPanel quota={{ ...QUOTA, dsh: NOT_WIRED }} now={NOW} modelMode="own" onUnlock={onUnlock} />)
-    fireEvent.click(screen.getByRole('button', { name: '用我们的服务(推荐)' }))
+    fireEvent.click(screen.getByRole('button', { name: '连接 Manboo 服务' }))
     expect(onUnlock).toHaveBeenCalledWith('relay', undefined)
-    fireEvent.click(screen.getByRole('button', { name: '填自己的 Key' }))
+    fireEvent.click(screen.getByRole('button', { name: '连接自己的 AI 服务' }))
     expect(onUnlock).toHaveBeenCalledWith('model', undefined)
   })
 

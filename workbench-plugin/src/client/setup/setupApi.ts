@@ -203,6 +203,7 @@ export interface MemoryProbeFamilyView {
 }
 
 export interface MemoryProbeView {
+  continuous?: boolean
   allowed: boolean
   status: string
   wired: boolean

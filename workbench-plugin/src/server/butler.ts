@@ -21,6 +21,9 @@
  * 设备令牌(Authorization)不往后端送。
  */
 import { readFile } from 'node:fs/promises'
+import type { ButlerTtsStatus, ButlerView } from '../protocol.ts'
+
+export type { ButlerTtsStatus, ButlerView } from '../protocol.ts'
 
 export const BUTLER_LAUNCHD_LABEL = 'ai.deepseek.butler'
 export const BUTLER_DEFAULT_PORT = 8792
@@ -43,35 +46,6 @@ export const BUTLER_SELF_SLOW_LOG_EVERY_MS = 10 * 60_000
  * 「语音后端探不到了」(8792 其实一直活着,launchd runs=1)。
  */
 export const BUTLER_SELF_SLOW_LOG_TAG = '[语音后端] 探 8792 超时,但是我自己慢'
-
-/** GET /state.butler 的形状。数字取不到就缺席,不填 0。 */
-export interface ButlerView {
-  running: boolean
-  port: number
-  avatarCount?: number
-  voiceCount?: number
-  /**
-   * chat 场景此刻解析出来的音色 id(2026-09-22)。后端 `/health` 给什么就是什么,
-   * **解析不出来就缺席**(没配供应商时不编一个默认名)。
-   *
-   * 谁在看它:手机把缓冲语那七句**按音色缓存**(butler-app/src/call/fillerVoiceCache.ts),
-   * 通道层工人盯着它变没变、变了就往房间里广播一条 `filler_voice_changed`。
-   * 在这之前,换了音色之后电话里会有两个嗓子(交接-0920 第六节第 1 条记的那个洞)。
-   */
-  voice?: string
-  /**
-   * 语音合成钥匙有没有、从哪来(2026-09-23)。后端 `/health` 给什么就是什么,**没有任何密钥**:
-   * `source` = settings(设置页填的)/ server(服务器下发)/ none(都没有);都没有时 `note` 是一句能行动的人话
-   * (例如「服务器还没下发语音合成的钥匙,她暂时开不了口」)。老后端不给就缺席。
-   */
-  tts?: ButlerTtsStatus
-}
-
-export interface ButlerTtsStatus {
-  ready: boolean
-  source: 'settings' | 'server' | 'none'
-  note?: string
-}
 
 /** `/health` 里那一格 → ButlerTtsStatus;形状不对就 undefined(不猜)。 */
 export function butlerTtsStatusOf(value: unknown): ButlerTtsStatus | undefined {

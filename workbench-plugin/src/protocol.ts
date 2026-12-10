@@ -887,7 +887,15 @@ export interface ConnectorView {
   hosts: readonly { id: 'dsh' | 'claude-code' | 'codex', label: string, connected: boolean }[]
 }
 
+/** 本机语音合成健康状态，仅含状态与来源。 */
+export interface ButlerTtsStatus {
+  ready: boolean
+  source: 'settings' | 'server' | 'none'
+  note?: string
+}
+
 export interface ButlerView {
+  tts?: ButlerTtsStatus
   running: boolean
   port: number
   avatarCount?: number
@@ -2285,6 +2293,20 @@ export interface CapCellView {
   fix?: CapFixView
 }
 
+export interface AgentCliCheck {
+  found: boolean
+  executable?: boolean
+  login: 'yes' | 'no' | 'unknown'
+  note?: string
+  issue?: 'proxy' | 'timeout'
+}
+
+/** 桌面证据独立于路由能力格，不使用后台登录结果推断桌面登录。 */
+export interface AgentDesktopCheck {
+  status: 'missing' | 'unknown' | 'unavailable' | 'permission' | 'update' | 'unverified'
+    | 'open' | 'hidden' | 'dialog' | 'no_input' | 'access_lost' | 'timeout' | 'error' | 'ready'
+}
+
 export interface AgentCapView {
   family: CapFamily
   title: string
@@ -2296,6 +2318,8 @@ export interface AgentCapView {
 }
 
 export interface AgentCapsView {
+  desktop_checks?: Partial<Record<'codex' | 'claude', AgentDesktopCheck>>
+  cli_checks?: Partial<Record<'codex' | 'claude', AgentCliCheck>>
   agents: readonly AgentCapView[]
   /** 上一次体检的时刻(ISO)。没查过就缺席。 */
   checked_at?: string

@@ -18,6 +18,7 @@
  * 放在体检页末尾(不是设置弹窗里),与同期 `feat/diagnostics` 那张卡的体检节对齐:
  * 两边都往这一页加东西,这一格是**独立组件 + 独立一节**,合并时挪位置只动一行。
  */
+import { acquaintanceConsent } from '../firstrun/firstRunApi.ts'
 import { useCallback, useEffect, useState } from 'react'
 import {
   fetchAgentMemories, importAgentMemories,
@@ -88,6 +89,13 @@ export function MemoryImportPanel({ baseUrl, fetchImpl }: {
         docs/记忆/来自-&lt;家&gt;/,原件一个字不动。可以重复点,只补新的。
       </p>
       <div className="ben-wb__setup-items">
+        {probe?.continuous === true && <div className="ben-wb__setup-item">
+          <p className="ben-wb__setup-detail">已允许在日常工作整理时检查资料更新。关闭后停止后续读取，已读取的资料保留。</p>
+          <button type="button" className="ben-wb__setup-btn" disabled={busy} onClick={() => {
+            setBusy(true); setError(null)
+            void acquaintanceConsent(baseUrl, 'continuous', false, doFetch).then(() => look()).catch(err => setError(err instanceof Error ? err.message : '未能关闭，请重试')).finally(() => setBusy(false))
+          }}>关闭资料更新检查</button>
+        </div>}
         {probe === undefined && error === null && <p className="ben-wb__setup-hint" role="status">在看各家有几份…</p>}
         {probe !== undefined && probe.wired && probe.families.map(one => (
           <p className="ben-wb__setup-detail" key={one.family} data-family={one.family}>

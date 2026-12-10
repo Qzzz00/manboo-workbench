@@ -12,7 +12,7 @@
  *
  * ## 三条纪律
  *
- * 1. **授权表 `read_client_files` 不是「可以」就一个字节都不拷**(同 onboarding.ts 的 `clientFilesAllowed`,
+ * 1. **独立授权 `collect_client_memories` 不是「可以」就一个字节都不拷**(同 onboarding.ts 的 `clientFilesAllowed`,
  *    Ben 2026-09-22 定的 C5),并在汇报里如实说现在是哪一档 —— 不是默默跳过。
  * 2. **清单按内容指纹算**,不按 mtime:`来自-<家>/已并入.md` 里记过同一份文件的同一个指纹,这次就不再列
  *    (同样的内容不该让事务官读第二遍)。`已并入.md` 还没有 = 这一家的全都算新的。
@@ -123,8 +123,10 @@ export interface CollectInput {
   home: string
   /** 例程的「今天」,写进 `来源.md` 的那一天。 */
   date: string
-  /** 授权表里 `read_client_files` 现在是哪一档(「可以」/「要问」/「不可以」/「未答」)。 */
-  clientFiles: () => Promise<string>
+  /** 兼容旧调用形状，不能替代持续许可。 */
+  clientFiles?: () => Promise<string>
+  /** 独立持续许可;缺省关闭,旧客户端读取许可不能替代。 */
+  continuous?: () => Promise<string>
   /** 测试注入;缺省是真的那一套(agentMemory.ts,只读各家原件)。 */
   importMemories?: (opts: { home: string, repoRoot: string, now?: () => Date, stampNow?: () => Date }) => Promise<MemoryImportResult>
   /** 「最近一次收」那一行写的时刻。缺省是真的现在(测试注入一个固定时刻)。 */
@@ -137,10 +139,10 @@ export interface CollectInput {
  */
 export async function collectAgentMemories(input: CollectInput): Promise<EveningCollectResult> {
   let status = '未答'
-  try { status = await input.clientFiles() }
+  try { status = await input.continuous?.() ?? '未答' }
   catch { status = '未答' }
   if (status !== '可以') {
-    const line = `没收各家记忆:授权表里「读各家客户端文件」现在是「${status}」,不是「可以」`
+    const line = `没收各家记忆:授权表里「在日常工作整理时检查资料更新」现在是「${status}」,不是「可以」`
     return { skipped: line, copied: 0, fresh: [], summary: line }
   }
 

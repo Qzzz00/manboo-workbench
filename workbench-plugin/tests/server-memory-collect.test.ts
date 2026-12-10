@@ -104,7 +104,7 @@ describe('第 0 步「收」:授权门与「新增或变了」的清单', () => 
   it('授权「可以」:拷进 来自-Claude/,清单列出它(已并入.md 没有 → 全算新的)', async () => {
     const repo = workRepo()
     const home = fakeHome()
-    const got = await collectAgentMemories({ repo, home, date: TODAY, clientFiles: async () => '可以' })
+    const got = await collectAgentMemories({ repo, home, date: TODAY, continuous: async () => '可以' })
     expect(got.skipped).toBeUndefined()
     expect(got.copied).toBe(1)
     expect(got.fresh.map(one => one.rel)).toEqual([CLAUDE_COPY])
@@ -119,8 +119,8 @@ describe('第 0 步「收」:授权门与「新增或变了」的清单', () => 
     const repo = workRepo()
     const home = fakeHome()
     for (const status of ['要问', '不可以', '未答']) {
-      const got = await collectAgentMemories({ repo, home, date: TODAY, clientFiles: async () => status })
-      expect(got.skipped).toBe(`没收各家记忆:授权表里「读各家客户端文件」现在是「${status}」,不是「可以」`)
+      const got = await collectAgentMemories({ repo, home, date: TODAY, continuous: async () => status })
+      expect(got.skipped).toBe(`没收各家记忆:授权表里「在日常工作整理时检查资料更新」现在是「${status}」,不是「可以」`)
       expect(got.summary).toBe(got.skipped)
       expect(got.copied).toBe(0)
       expect(got.fresh).toEqual([])
@@ -131,7 +131,7 @@ describe('第 0 步「收」:授权门与「新增或变了」的清单', () => 
   it('授权读不到(那一块没接上):按最保守的「未答」处理,不收', async () => {
     const repo = workRepo()
     const got = await collectAgentMemories({
-      repo, home: fakeHome(), date: TODAY, clientFiles: async () => { throw new Error('没接授权') },
+      repo, home: fakeHome(), date: TODAY, continuous: async () => { throw new Error('没接授权') },
     })
     expect(got.skipped).toContain('「未答」')
     expect(got.copied).toBe(0)
@@ -139,7 +139,7 @@ describe('第 0 步「收」:授权门与「新增或变了」的清单', () => 
 
   it('没有新文件:各家都探不到 → copied 0,如实说没有可收的', async () => {
     const got = await collectAgentMemories({
-      repo: workRepo(), home: tempDir('wb-collect-empty-home-'), date: TODAY, clientFiles: async () => '可以',
+      repo: workRepo(), home: tempDir('wb-collect-empty-home-'), date: TODAY, continuous: async () => '可以',
     })
     expect(got.copied).toBe(0)
     expect(got.fresh).toEqual([])
@@ -149,7 +149,7 @@ describe('第 0 步「收」:授权门与「新增或变了」的清单', () => 
   it('已并入.md 记过同一个指纹:下次不再列;内容变了又列出来(新指纹)', async () => {
     const repo = workRepo()
     const home = fakeHome()
-    const first = await collectAgentMemories({ repo, home, date: TODAY, clientFiles: async () => '可以' })
+    const first = await collectAgentMemories({ repo, home, date: TODAY, continuous: async () => '可以' })
     const one = first.fresh[0]!
     expect(one.fingerprint).toBe(fingerprintOf('# a\n\n- 他喜欢一次只问一个问题\n'))
 
@@ -159,14 +159,14 @@ describe('第 0 步「收」:授权门与「新增或变了」的清单', () => 
       '# 已并入\n\n| 文件 | 指纹 | 日期 | 并到哪 |\n|---|---|---|---|\n'
       + `| x/a.md | ${one.fingerprint} | ${TODAY} | 用户-Ben.md「观察」 |\n`,
     )
-    const again = await collectAgentMemories({ repo, home, date: TODAY, clientFiles: async () => '可以' })
+    const again = await collectAgentMemories({ repo, home, date: TODAY, continuous: async () => '可以' })
     expect(again.copied).toBe(1)
     expect(again.fresh).toEqual([])
     expect(again.summary).toBe('从各家 AI 收了 1 份,没有待并的(都并过了)')
 
     // 原件改了 → 指纹变了 → 又要并一次。
     writeFileSync(join(home, '.claude/projects/x/memory/a.md'), '# a\n\n- 他还说别一次开七张卡\n')
-    const third = await collectAgentMemories({ repo, home, date: TODAY, clientFiles: async () => '可以' })
+    const third = await collectAgentMemories({ repo, home, date: TODAY, continuous: async () => '可以' })
     expect(third.fresh.map(f => f.rel)).toEqual([CLAUDE_COPY])
     expect(third.fresh[0]!.fingerprint).not.toBe(one.fingerprint)
   })
@@ -191,7 +191,7 @@ describe('第 0 步接进下班例程:拷来的文件跟第 7 步一起提交', 
     const home = fakeHome()
     const written = await runEveningWrites({
       repo, date: TODAY, startedMs: Date.parse(`${TODAY}T18:30:00`), state: state(), git: defaultRoutineGit,
-      collect: () => collectAgentMemories({ repo, home, date: TODAY, clientFiles: async () => '可以' }),
+      collect: () => collectAgentMemories({ repo, home, date: TODAY, continuous: async () => '可以' }),
     })
     expect(written.collect?.fresh.map(f => f.rel)).toEqual([CLAUDE_COPY])
     expect(written.summary.startsWith('从各家 AI 收了 1 份,待并 1 份;')).toBe(true)

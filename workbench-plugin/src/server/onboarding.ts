@@ -45,6 +45,8 @@ import { SURFACED_TTL_MS, briefPathKey, confirmsOnly, projectNameOf } from './pr
 import { SAME_TITLE, staleVersionOf, titleSimilarity } from './materialize.ts'
 import type { TasksService } from './tasks.ts'
 import type { OnboardingSummaryInput } from './callSummary.ts'
+import { mainKeywords } from './materialize.ts'
+import { acquaintanceRecommendation, memoryConsentEligible, acquaintanceConsentPending, acquaintancePrompt, backgroundReady, mergeBackground, type Acquaintance, type AcquaintanceExperience, type WorkBackground } from '../firstAcquaintance.ts'
 import { templateById } from '../templates.ts'
 
 const execFileAsync = promisify(execFile)
@@ -90,6 +92,7 @@ export interface OnboardingView {
 interface CommitRecord { stage: OnboardingStage, at: string, ok: boolean, message: string, error?: string }
 
 interface OnboardingFile {
+  acquaintance?: Acquaintance
   version: 1
   stage: OnboardingStage
   plan: OnboardingStage[]
@@ -197,6 +200,7 @@ export interface OnboardingAppsDeps {
 export interface OnboardingTemplateDeps {
   apply: (id: string) => Promise<{ ok: boolean, reason?: string, folders_made?: string[], apps_note?: string }>
   currentId: () => string
+  canAutoApply?: () => Promise<boolean>
 }
 
 /**
@@ -227,6 +231,7 @@ export interface OnboardingAccountsDeps {
 export interface OnboardingMemoryDeps {
   /** 真去拷一趟。回:写了哪几个文件(相对仓库根)、索引行、念给用户听的那一句。 */
   importAll: () => Promise<{
+    copied?: readonly { dir: string }[]
     written: readonly string[]
     /** 这一趟**头一回**出现的那几份(没有就当全是新的,老接线兼容)。 */
     added?: readonly string[]
@@ -262,6 +267,7 @@ export interface MemoryProbeFamily {
 export interface MemoryProbeResult {
   /** 授权表里「读各家客户端文件」是不是「可以」。不是就别让那颗「拷」按下去。 */
   allowed: boolean
+  continuous?: boolean
   status: AuthStatus
   /** 这台工作台接没接「拷别家记忆」这一档。没接时 families 是空的,不冒充"一家都没有"。 */
   wired: boolean
@@ -283,6 +289,7 @@ export interface OnboardingServiceOptions {
   /** ~/.dsh/AGENTS.md(测试给临时目录)。 */
   agentsFile: string
   authorization: AuthorizationService
+  saveNewsFocus?: (background: WorkBackground, replace?: boolean) => Promise<void>
   /** B 线立项要建第一个事项;没接看板就如实说建不了。 */
   tasks?: TasksService
   /**
@@ -350,6 +357,7 @@ export type AnswerResult =
     stage: OnboardingStage
     advanced: boolean
     done: boolean
+    experience_recommendation?: AcquaintanceExperience | null
     next?: { label: string, seed: string, goals: readonly string[], keys: string[] }
     recap?: string
     commit?: { ok: boolean, message: string, error?: string }
@@ -378,6 +386,7 @@ export type CorrectResult =
     key: string
     /** 当前阶段(没变,回给调用方对账)。 */
     current: OnboardingStage
+    experience_recommendation?: AcquaintanceExperience | null
     /** 这一改还顺带动了什么(改称呼会改记忆文件名)。没有就缺席。 */
     also?: string
     commit?: { ok: boolean, message: string, error?: string }
@@ -395,8 +404,7 @@ export type SessionResult =
   | {
     ok: true
     stage: OnboardingStage
-    session_id?: string
-    note?: string
+    session_id: string
     first_message: string
     /** 当前阶段的种子句(开场是 Ben 亲笔那句):手机开会话成功后立刻显示、朗读,不等模型(2026-09-16)。 */
     seed: string
@@ -414,7 +422,7 @@ export type SessionResult =
      */
     answered?: Record<string, string[]>
   }
-  | { ok: false, status: 409, error: string }
+  | { ok: false, status: 409 | 503, error: string, code?: string }
 
 /** `openSession` 的附加项(2026-09-24)。 */
 export interface OpenSessionOptions {
@@ -483,6 +491,13 @@ export interface OnboardingBrief {
 }
 
 export interface OnboardingService {
+  beginAcquaintance?: (resumeReview?: boolean) => Promise<void>
+  rememberFirstTask?: (id: string) => Promise<void>
+  acquaintanceConsent?: (kind: 'once' | 'continuous', allowed: boolean) => Promise<{ ok: boolean, note?: string }>
+  selectAcquaintanceNews?: (revision: unknown, selected: unknown, saveSelection: boolean) => Promise<{ ok: boolean, note?: string }>
+  enterWorkspace?: () => Promise<{ ok: boolean, session_id?: string, done_at: string, note?: string }>
+  finishAcquaintance?: (experience?: AcquaintanceExperience, discuss?: boolean) => Promise<{ ok: boolean, note?: string }>
+
   load: () => Promise<void>
   view: () => OnboardingView
   /** 给通道层工人的简报(含引导技能全文)。 */
@@ -505,6 +520,8 @@ export interface OnboardingService {
   /** 引导里答的称呼(界面上写用户自己用,`/state.me`)。可选:测试里的假服务不用都补。 */
   nickname?: () => string | undefined
   detail: () => {
+    acquaintance?: Acquaintance
+    first_task_id?: string
     stage: OnboardingStage
     done: boolean
     mode?: OnboardingMode
@@ -526,6 +543,7 @@ export interface OnboardingService {
    * 不因为防重复而交出一条死会话。
    */
   clearNudge?: () => void
+  dismissAcquaintancePrompts?: () => Promise<void>
   /**
    * 引导会话的一轮结束了(2026-09-23)。以错误结束 → 记下「这条会话坏了」,下次 openSession 另开一条;
    * 之后又有一轮正常结束 → 撤掉。不是当前那条会话的一律不理。
@@ -821,6 +839,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
   }
 
   function userFileRel(): string | undefined {
+    if (state.acquaintance !== undefined) return state.acquaintance.user_file
     const name = state.nickname === undefined ? undefined : safeName(state.nickname)
     return name === undefined ? undefined : rel(`用户-${name}.md`)
   }
@@ -871,6 +890,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
 
   function nextInfo(): { label: string, seed: string, goals: readonly string[], keys: string[] } | undefined {
     if (state.stage === 'done') return undefined
+    if (state.acquaintance !== undefined) return { label: '聊聊最近的工作', seed: '', goals: ['了解当前工作与目标'], keys: ['background'] }
     const def = stageDef(state.stage, state.mode, state.template, carriedConsent(), factsNow())
     return { label: def.label, seed: def.seed, goals: def.goals, keys: Object.keys(def.keys) }
   }
@@ -934,7 +954,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
   async function writeUserFile(): Promise<void> {
     const relative = userFileRel()
     if (relative === undefined) return
-    const nickname = state.nickname as string
+    const nickname = state.nickname ?? '你'
     let text = await readOr(relative, () => newUserFile(nickname))
     const later = Object.entries(projectAnswers()).filter(([, project]) => project.later === true).map(([name]) => name)
     const progress = `> 引导进度:${STAGE_LABEL[state.stage]} · 已答 ${answeredCount()} 项 · ${state.updatedAt}${later.length > 0 ? ` · 稍后再聊:${later.join('、')}` : ''}`
@@ -945,6 +965,12 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
     const memoryIndex = state.memory_index ?? []
     if (memoryIndex.length > 0) {
       text = upsertMarkedBlock(text, MEMORY_BLOCK, ['## 从别家拷过来的记忆', '', ...memoryIndex].join('\n'), 'end')
+    }
+    if (state.acquaintance !== undefined) {
+      text = text.replace(/^# 用户:.*$/m, `# 用户:${nickname}`)
+      const labels: Record<string, string> = { nickname: '称呼', work: '当前工作', project: '项目或点子', goal: '当前目标', difficulty: '当前困难', priority: '当前优先事项', long_term_rule: '明确的长期要求', task: '准备做的事' }
+      const lines = Object.entries(state.acquaintance.background).flatMap(([key, value]) => labels[key] && typeof value === 'string' ? [`- ${labels[key]}:${value}`] : [])
+      text = upsertMarkedBlock(text, '当前工作背景', ['## 当前工作背景（用户告知）', '', ...lines].join('\n'), 'end')
     }
     await writeRel(relative, text)
   }
@@ -1376,16 +1402,17 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
    * 界面上那颗按钮可以重复点,所以 `written` / `added` 不能丢在这一层:
    * 点完屏幕上要写得出「写了哪几份」,第二次点要说得出「没有新的」。
    */
-  async function runMemoryImportDetailed(wanted: boolean): Promise<{
+  async function runMemoryImportDetailed(wanted: boolean, once = false): Promise<{
     ok: boolean
     note: string
     written: readonly string[]
     added: readonly string[]
+    references: readonly string[]
   }> {
-    const nothing = { written: [] as readonly string[], added: [] as readonly string[] }
+    const nothing = { written: [] as readonly string[], added: [] as readonly string[], references: [] as readonly string[] }
     if (!wanted) return { ok: true, note: '记下了:不拷别家的记忆。这一问往后不再问第二遍。', ...nothing }
     const allowed = await clientFilesAllowed()
-    if (!allowed.ok) return { ok: false, note: notAllowedLine(allowed.status), ...nothing }
+    if (!once && !allowed.ok) return { ok: false, note: notAllowedLine(allowed.status), ...nothing }
     // 没接这一档:**照旧算答过了**(`ok:true`)—— 他答的那句话记下来了,只是这台机器上
     // 没有人去拷。这与 C5 那道门不是一回事,别混:那一条是"他还没放行",这一条是"没人接线"。
     if (options.memories === undefined) {
@@ -1403,6 +1430,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
       ok: true,
       note: result.line,
       written: [...result.written],
+      references: result.copied === undefined ? [...result.written] : result.copied.map(one => `${one.dir}/来源.md`),
       added: [...(result.added ?? result.written)],
     }
   }
@@ -1734,7 +1762,189 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
     return note
   }
 
+  async function saveBackground(input: { stage: unknown, key: unknown, value: unknown }): Promise<AnswerResult> {
+    const current = state.acquaintance
+    if (current === undefined || input.key !== 'background' || input.stage !== 'opening') return { ok: false, status: 400, error: '这次只记录你刚才说的工作背景。' }
+    if (current.workspace_entered_at !== undefined && input.value && typeof input.value === 'object' && ('news_focus' in input.value || 'task_draft' in input.value)) {
+      return { ok: false, status: 409, error: '首次认识已经结束，可在资讯偏好中调整关注方向。' }
+    }
+    let background
+    try { background = mergeBackground({ ...current.background, memory_helpful: false, asking_work: true, memory_value_used: false }, input.value) }
+    catch (error) { return { ok: false, status: 400, error: String(error) } }
+    const previous = structuredClone(state)
+    state.acquaintance = { ...current, background, ready: current.ready || backgroundReady(background), revision: current.revision + 1, updated_at: iso() }
+    if (background.news_focus !== current.background.news_focus) delete state.acquaintance.news_saved
+    if (background.task_draft && background.task_draft !== current.background.task_draft && current.experience === undefined && state.stage !== 'done') {
+      state.acquaintance.experience = 'delegate'
+    }
+    if (background.intent === 'existing' && Boolean(background.work || background.project) && Boolean(background.goal) && background.memory_helpful === true && background.asking_work === false && !background.exploring && current.memory_check !== 'ready') {
+      try {
+        const sources = await options.memories?.probeAll?.() ?? []
+        state.acquaintance.memory_sources = sources.filter(one => one.count > 0 && one.skip === undefined).map(({ family, label, count }) => ({ family, label, count }))
+        state.acquaintance.memory_check = 'ready'
+      } catch { state.acquaintance.memory_check = 'failed' }
+    }
+    const acquaintance = state.acquaintance
+    if (acquaintance.memory_offer_revision === undefined && acquaintance.once === undefined && memoryConsentEligible(acquaintance)) {
+      acquaintance.memory_offer_revision = acquaintance.revision
+    }
+    if (acquaintance.continuous_offer_revision === undefined && acquaintance.once === 'imported' && acquaintance.continuous === undefined && background.memory_value_used === true && background.asking_work === false) {
+      acquaintance.continuous_offer_revision = acquaintance.revision
+    }
+    if (background.nickname !== undefined) state.nickname = background.nickname
+    else if (Object.prototype.hasOwnProperty.call(input.value, 'nickname')) delete state.nickname
+    state.answers.opening = { ...answersOf('opening'), background }
+    const wanted = background.work_type === 'ops' ? 'ops' : background.work_type === 'product' || background.exploring === true ? 'product' : undefined
+    if (wanted !== undefined && state.stage !== 'done' && options.template !== undefined) {
+      if (options.template.currentId() === wanted) state.acquaintance.template = wanted
+      else if (await options.template.canAutoApply?.()) {
+        const applied = await options.template.apply(wanted)
+        if (applied.ok) state.acquaintance.template = wanted
+      }
+    }
+    try { await writeUserFile(); await save() }
+    catch (error) { state = previous; throw error }
+    return { ok: true, stage: state.stage, advanced: false, done: state.stage === 'done',
+      experience_recommendation: acquaintanceRecommendation(background) ?? null }
+  }
+
   return {
+    rememberFirstTask(id) { return enqueue(async () => { state.first_task_id = id; await save() }) },
+    beginAcquaintance(resumeReview = false) {
+      return enqueue(async () => {
+        const current = state.acquaintance
+        if (resumeReview && state.stage === 'done' && current && !current.workspace_entered_at) {
+          const previous = structuredClone(state)
+          state.stage = 'opening'
+          delete current.experience
+          delete state.done_at
+          try { await save() } catch (error) { state = previous; throw error }
+          return
+        }
+        if (current !== undefined || state.stage === 'done') return
+        const userFile = userFileRel() ?? rel('用户.md')
+        const savedProjects = Object.values(projectAnswers()).filter(one => !one.later)
+        const savedProject = savedProjects.length === 1 ? savedProjects[0] : undefined
+        const idea = ideaAnswer()
+        const background: WorkBackground = {
+          ...(state.nickname ? { nickname: state.nickname } : {}),
+          ...(state.mode === undefined ? {} : { intent: state.mode }),
+          ...(state.template === 'product' || state.template === 'ops' ? { work_type: state.template } : {}),
+          ...(savedProject?.name || idea?.name ? { project: savedProject?.name ?? idea!.name } : {}),
+          ...(savedProject?.one_liner || idea?.one_liner ? { work: savedProject?.one_liner ?? idea!.one_liner } : {}),
+          ...(savedProject?.vision ? { goal: savedProject.vision } : {}),
+        }
+        const previousAuth = await options.authorization.get().catch(() => undefined)
+        const declined = previousAuth?.read_client_files.status === '不可以' || answersOf('projects').import_memories === false || answersOf('authorization').import_memories === false
+        const continuous = previousAuth?.collect_client_memories.status
+        state.acquaintance = { background, ready: false, revision: 0, updated_at: iso(), user_file: userFile,
+          ...(declined ? { once: 'declined' as const } : {}),
+          ...(continuous === '可以' || continuous === '不可以' ? { continuous: continuous === '可以' } : {}),
+          ...(options.template === undefined ? {} : { template: options.template.currentId() }) }
+
+        state.answers.opening = { ...answersOf('opening'), background: state.acquaintance.background }
+        if (state.session_id !== undefined) state.session_failed = { session_id: state.session_id, at: iso() }
+        state.plan = ['opening', 'done']
+        state.stage = 'opening'
+        await save()
+      })
+    },
+    dismissAcquaintancePrompts() {
+      return enqueue(async () => {
+        const current = state.acquaintance
+        if (current === undefined) return
+        if (current.memory_offer_revision !== current.revision && current.continuous_offer_revision !== current.revision) return
+        // 继续输入表示暂不回应；保留已询问记录，不视为同意或拒绝。
+        current.revision += 1
+        await save()
+      })
+    },
+    acquaintanceConsent(kind, allowed) {
+      return enqueue(async () => {
+        const current = state.acquaintance
+        if (kind === 'continuous') {
+          await writeAuth('collect_client_memories', allowed)
+          if (current !== undefined) current.continuous = allowed
+          await save()
+          return { ok: true }
+        }
+        if (current === undefined) return { ok: false, note: '请先开始交流。' }
+        if (!allowed) { current.once = 'declined'; await save(); return { ok: true } }
+        if (options.memories === undefined) return { ok: false, note: '这台应用暂时无法读取这些资料，可以先继续。' }
+        if (current.references !== undefined) { current.once = 'imported'; await save(); return { ok: true } }
+        // 中断时结果未知，不自动重复读取；用户重新点本次授权才可重试。
+        current.once = 'reading'; await save()
+        const result = await runMemoryImportDetailed(true, true)
+        current.once = result.ok ? 'imported' : 'failed'
+        if (result.ok) current.references = [...result.references]
+        await writeUserFile(); await save()
+        return { ok: result.ok, note: result.note }
+      })
+    },
+    selectAcquaintanceNews(revision, selected, saveSelection) {
+      return enqueue(async () => {
+        const current = state.acquaintance
+        if (current?.experience !== 'morning' || current.workspace_entered_at || current.revision !== revision) {
+          return { ok: false, note: '资讯方向刚有更新，请看一下最新的选择再试。' }
+        }
+        const allowed = [...(current.background.news_suggestions ?? []), ...(current.background.news_focus ?? [])]
+        if (!Array.isArray(selected) || selected.some(item => typeof item !== 'string' || !allowed.includes(item))) {
+          return { ok: false, note: '请从当前方向中选择，也可以在对话里补充。' }
+        }
+        const keywords = [...new Set(selected as string[])]
+        if (keywords.length > 12) return { ok: false, note: '最多可以选择 12 个关注方向。' }
+        if (saveSelection && (keywords.length === 0 || options.saveNewsFocus === undefined)) {
+          return { ok: false, note: '暂时无法保存，请选择至少一个方向或先跳过。' }
+        }
+        const background = mergeBackground(current.background, { news_focus: keywords })
+        if (saveSelection) {
+          try { await options.saveNewsFocus?.(background, true) }
+          catch { return { ok: false, note: '刚才没能保存，当前选择已保留，可以再试。' } }
+        }
+        state.acquaintance = { ...current, background, revision: current.revision + 1, news_saved: saveSelection }
+        try { await save() } catch (error) { state.acquaintance = current; throw error }
+        return { ok: true }
+      })
+    },
+    enterWorkspace() {
+      return enqueue(async () => {
+        const previous = structuredClone(state)
+        const current = state.acquaintance
+        const doneAt = current?.workspace_entered_at ?? iso()
+        state.stage = 'done'; state.done_at ??= doneAt
+        state.acquaintance ??= { background: {}, ready: false, revision: 0, updated_at: doneAt, user_file: userFileRel() ?? rel('用户.md') }
+        state.acquaintance.workspace_entered_at = doneAt
+        try { await save() } catch (error) { state = previous; throw error }
+        return { ok: true, done_at: doneAt, ...(state.session_id === undefined ? {} : { session_id: state.session_id }) }
+      })
+    },
+    finishAcquaintance(experience, discuss = false) {
+      return enqueue(async () => {
+        if (state.acquaintance === undefined || !state.acquaintance.ready) return { ok: false, note: '还没有记下刚才的背景，请稍等。' }
+        if (experience !== undefined && acquaintanceConsentPending(state.acquaintance)) return { ok: false, note: '先选择是否需要这些资料，再接着开始。' }
+        if (state.acquaintance.workspace_entered_at !== undefined || (discuss && state.stage === 'done')) {
+          return { ok: false, note: '首次认识已结束，可以到工作台继续。' }
+        }
+        const previous = structuredClone(state)
+        if (experience !== undefined) state.acquaintance.experience = experience
+        else if (discuss) delete state.acquaintance.experience
+        if (discuss && experience === 'morning' && state.acquaintance.background.news_suggestions === undefined) {
+          const background = state.acquaintance.background
+          const name = background.project ?? background.work
+          if (name) background.news_suggestions = mainKeywords({ name, one_liner: name, ...(background.goal ? { vision: background.goal } : {}) }, undefined)
+        }
+        if (discuss) state.acquaintance.revision += 1
+        if (!discuss && experience !== 'morning') {
+          state.stage = 'done'
+          state.done_at ??= iso()
+        }
+        try {
+          if (experience !== undefined) await writeUserFile()
+          await save()
+        } catch (error) { state = previous; throw error }
+        return { ok: true }
+      })
+    },
     async load() {
       try {
         const parsed = JSON.parse(await readFile(options.file, 'utf8')) as OnboardingFile
@@ -1785,6 +1995,11 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
     },
 
     async brief() {
+      if (state.acquaintance !== undefined) return {
+        stage: state.stage, label: '聊聊最近的工作', done: state.stage === 'done', seed: '', speak_seed: false,
+        goals: ['了解当前工作与目标'], keys: [], answered: answeredKeys(), plan: state.plan,
+        skill: acquaintancePrompt('', state.acquaintance), firstrun: true,
+      }
       const machine = await facts()
       const def = stageDef(state.stage, state.mode, state.template, carriedConsent(), machine)
       const skill = await readSkill()
@@ -1871,6 +2086,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
         ...(state.mode === undefined ? {} : { mode: state.mode }),
         ...(state.nickname === undefined ? {} : { nickname: state.nickname }),
         plan: state.plan,
+        ...(state.acquaintance === undefined ? {} : { acquaintance: structuredClone(state.acquaintance), ...(state.first_task_id === undefined ? {} : { first_task_id: state.first_task_id }) }),
         answered: answeredKeys(),
         ...(next === undefined ? {} : { next }),
         ...(state.stage === 'wrapup' || state.stage === 'done' ? { recap: recap() } : {}),
@@ -1920,7 +2136,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
         const machine = await facts()
         syncRecordsStage()
         const answered = answeredKeys()
-        const message = firstMessage({
+        const message = state.acquaintance === undefined ? firstMessage({
           stage: state.stage,
           mode: state.mode,
           baseUrl,
@@ -1937,7 +2153,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
           ...(state.template === undefined ? {} : { template: state.template }),
           carried: carriedConsent(),
           facts: machine,
-        })
+        }) : acquaintancePrompt(baseUrl, state.acquaintance)
         /**
          * 同一条会话刚推过一次「接着」(RESUME_NUDGE_QUIET_MS 内),又来开:只交会话,不再说(2026-09-24)。
          * 真机:他挂断电话转到电脑,对话屏上两条几乎一样的「接着上次」相隔 0.9 秒 —— 两处几乎同时来开会话,
@@ -1952,16 +2168,15 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
             stage: state.stage,
             session_id: state.session_id as string,
             first_message: '',
-            seed: stageDef(state.stage, state.mode, state.template).seed,
+            seed: state.acquaintance === undefined ? stageDef(state.stage, state.mode, state.template).seed : '',
             resumed: true,
             quiet: true,
           }
         }
-        state.askedAt = iso()
-        let sessionId: string | undefined
+        let sessionId: string | undefined = state.acquaintance !== undefined && opened && !broken ? state.session_id : undefined
         // 原会话还在:续做那条消息排进它的队列,不另开——模型记得自己说过什么,不会再念开场白。
         // 排不进去(DSH 里没了 / 没有 say 通道)才另开一条。
-        if (opened && !broken && !replacing && opener?.say !== undefined) {
+        if (state.acquaintance === undefined && opened && !broken && !replacing && opener?.say !== undefined) {
           try {
             if (await opener.say(state.session_id as string, message)) sessionId = state.session_id
           }
@@ -1972,12 +2187,16 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
         if (sessionId === undefined) {
           try {
             // 思考档(2026-09-28 卡 BS):引导里的对答她正坐在那儿等 → 关。
-            sessionId = await opener?.open(message, { effort: effortFor('onboarding') })
+            sessionId = await opener?.open(state.acquaintance === undefined ? message : '', { effort: effortFor('onboarding'), ...(state.acquaintance === undefined ? {} : { systemPrompt: message, deferPrompt: true }) })
           }
           catch {
             sessionId = undefined
           }
         }
+        if (sessionId === undefined || sessionId.trim() === '') {
+          return { ok: false, status: 503, code: 'onboarding_unavailable', error: '对话暂时无法启动，你填写的内容已保存。请重新连接；持续失败时需要修复工作台服务。' }
+        }
+        state.askedAt = iso()
         if (sessionId !== undefined && sessionId !== '') nudged = { session_id: sessionId, stage: state.stage, at: now().getTime() }
         if (sessionId !== undefined && sessionId !== '') {
           if (broken && sessionId !== state.session_id) {
@@ -1993,9 +2212,9 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
         return {
           ok: true,
           stage: state.stage,
-          ...(sessionId !== undefined && sessionId !== '' ? { session_id: sessionId } : { note: '会话未开' }),
-          first_message: message,
-          seed: stageDef(state.stage, state.mode, state.template).seed,
+          session_id: sessionId,
+          first_message: state.acquaintance === undefined ? message : '',
+          seed: state.acquaintance === undefined ? stageDef(state.stage, state.mode, state.template).seed : '',
           resumed,
           answered,
         }
@@ -2048,11 +2267,13 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
      * 不进 `enqueue`:它什么都不改,排在一串写操作后面只会让界面白等。
      */
     async probeMemories(): Promise<MemoryProbeResult> {
+      const continuous = (await options.authorization.get()).collect_client_memories.status === '可以'
       const allowed = await clientFilesAllowed()
       const probe = options.memories?.probeAll
       if (probe === undefined) {
         return {
           allowed: allowed.ok,
+          continuous,
           status: allowed.status,
           wired: false,
           families: [],
@@ -2064,6 +2285,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
       catch (error) {
         return {
           allowed: allowed.ok,
+          continuous,
           status: allowed.status,
           wired: true,
           families: [],
@@ -2072,6 +2294,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
       }
       return {
         allowed: allowed.ok,
+          continuous,
         status: allowed.status,
         wired: true,
         families,
@@ -2100,6 +2323,7 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
 
     answer(input) {
       return enqueue(async (): Promise<AnswerResult> => {
+        if (state.acquaintance !== undefined) return await saveBackground(input)
         await facts()
         /**
          * 他这一句是在喊停(2026-09-27,卡 OB)。这一路管的是**电话与手机**那两端:
@@ -2227,6 +2451,12 @@ export function createOnboardingService(options: OnboardingServiceOptions): Onbo
      */
     correct(input) {
       return enqueue(async (): Promise<CorrectResult> => {
+        if (state.acquaintance !== undefined && (input.key === 'background' || input.key === 'nickname')) {
+          const result = await saveBackground(input.key === 'nickname' ? { stage: 'opening', key: 'background', value: { nickname: input.value } } : input)
+          if (!result.ok) return result
+          return { ok: true, stage: 'opening', key: 'background', current: state.stage,
+            ...(result.experience_recommendation === undefined ? {} : { experience_recommendation: result.experience_recommendation }) }
+        }
         if (typeof input.stage !== 'string' || !(FULL_PLAN as readonly string[]).includes(input.stage) || input.stage === 'done') {
           return { ok: false, status: 400, error: `stage 要 ${FULL_PLAN.filter(s => s !== 'done').join(' / ')} 之一` }
         }

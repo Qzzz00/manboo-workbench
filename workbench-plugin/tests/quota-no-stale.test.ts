@@ -338,3 +338,38 @@ describe('清空某一家的凭据 → 那一家的采样当场作废', () => {
     expect(forgot).toEqual(['dsh'])
   })
 })
+
+describe('模型来源与余额来源一致', () => {
+  it('自定义服务不把密钥送去 DeepSeek，也不复用旧余额', async () => {
+    const { readRelayView } = await import('../src/quota/relay.ts')
+    const relay = await readRelayView({ readModelFile: async () => JSON.stringify({ mode: 'own', own: { base_url: 'https://custom.test/v1' } }), fetchUsage: async () => ({ ok: false, error: 'unused' }) })
+    const fetch = balanceFetch()
+    const { quota } = await collectQuota({ ...BASE, relay, credentials: { deepseek: FAKE_KEY }, env: {}, fetch })
+    expect(fetch.calls).toEqual([])
+    expect(quota.dsh).toMatchObject({ kind: 'unknown', no_stale: true })
+  })
+  it('Manboo 尚未连接时不显示保存过的自有 API 余额', async () => {
+    const { readRelayView } = await import('../src/quota/relay.ts')
+    const relay = await readRelayView({ readModelFile: async () => JSON.stringify({ mode: 'relay', relay_url: 'https://relay.test' }), fetchUsage: async () => ({ ok: false, error: 'unused' }) })
+    const fetch = balanceFetch()
+    await collectQuota({ ...BASE, relay, credentials: { deepseek: FAKE_KEY }, env: {}, fetch })
+    expect(fetch.calls).toEqual([])
+  })
+  it('没有真实剩余额度数据时不伪造百分比', () => {
+    expect(relayQuotaEntry({ ok: true, usage: { ...RELAY_USAGE, remaining_tokens: Number.NaN } }).kind).toBe('unknown')
+  })
+})
+
+it('切换服务后迟到的旧余额不能覆盖新状态', async () => {
+  const service = createWorkbenchService()
+  let finish: ((value: CollectQuotaResult) => void) | undefined
+  const collector = startQuotaCollector({ service, intervalMs: 0, claudeIntervalMs: 0, readCredentials: async () => ({}), collect: async () => new Promise(resolve => { finish = resolve }) })
+  try {
+    const collecting = collector.collectOnce()
+    while (!finish) await Promise.resolve()
+    collector.forgetCredential('deepseek')
+    finish(resultWith(BALANCE))
+    await collecting
+    expect(service.getState().quota.dsh?.kind).toBe('unknown')
+  } finally { collector.stop() }
+})

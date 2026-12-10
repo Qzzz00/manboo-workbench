@@ -1693,6 +1693,7 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     outboxDir: process.env.WORKBENCH_CHANNEL_OUTBOX_DIR?.trim() || `${home}/.dsh/workbench/channel-outbox`,
     projects: async () => (await projects.getProjectsState()).projects.map(p => ({ id: p.id, name: p.name })),
     search: feedSearch,
+    aihotEnabled: endpoints.aihot_url !== undefined,
     /**
      * ★ 早报以 AIHOT 日报为底(2026-10-14,卡 AC):`aihot.news` 匿名只读、不要 key。先拉当天那一期,
      * 没出刊(404)退 latest;UA 带工作台版本(它建议的 `aihot-actor/<uuid>` 不带 —— 不往外送可识别的标识)。
@@ -1771,7 +1772,14 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
   let styleChat: ((prompt: string) => Promise<string>) | undefined
   /** 日报四段的归并与措辞那一问(卡「早报按日报规范出」);`askModel` 造出来之后填上。 */
   let dayReviewChat: ((prompt: string) => Promise<string>) | undefined
+  let onboarding: OnboardingService | undefined
   const routines = createRoutinesService({
+    morningAllowed: async (trigger) => {
+      const detail = onboarding?.detail()
+      if (detail === undefined || detail.acquaintance?.workspace_entered_at !== undefined) return true
+      if (detail.acquaintance === undefined && (trigger === 'manual' || detail.done)) return true
+      return Boolean((await appConfig.get()).first_run_done_at)
+    },
     setupGate: () => setupGate.reason(),
     // 她没设开工汇报时刻时,用学到的「她通常露面前 10 分钟」(`habits.briefAt`)。
     learnedMorningAt: () => habits?.briefAt(),
@@ -1885,7 +1893,7 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     /**
      * 下班例程第 0 步「收」(2026-09-26,设计-讨论结论都落进工作台记忆-2026-09-26 §二 0)。
      *
-     * 过的是**同一道授权门**:授权表里 `read_client_files` 不是「可以」就一个字节都不拷
+     * 开工与下班共用此入口:独立授权 `collect_client_memories` 不是「可以」就一个字节都不拷
      * (与引导里那颗按钮同一处判据,Ben 2026-09-22 定的 C5)。授权那块没接上(没配工作目录)时
      * 回「未答」—— 最保守的那一档,也就是不收。拷法、清单怎么算在 server/memoryCollect.ts。
      */
@@ -1893,7 +1901,7 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
       repo: input.repo,
       home,
       date: input.date,
-      clientFiles: async () => (await authorization?.get())?.read_client_files.status ?? '未答',
+      continuous: async () => (await authorization?.get())?.collect_client_memories.status ?? '未答',
     }),
     /**
      * 收尾检查(2026-09-27):每 10 分钟 + 每条例程开跑前一次。仓库用例程配的那个(routines.json 的 repo,
@@ -2194,7 +2202,6 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
   const authorization = memoryRepo === undefined || memoryRepo === ''
     ? undefined
     : createAuthorizationService({ file: defaultAuthorizationFile(memoryRepo) })
-  let onboarding: OnboardingService | undefined
   let materialize: MaterializeService | undefined
   if (memoryRepo !== undefined && memoryRepo !== '' && authorization !== undefined) {
     onboarding = createOnboardingService({
@@ -2203,9 +2210,10 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
       agentsFile: defaultAgentsFile(home),
       authorization,
       tasks,
+      saveNewsFocus: feed.saveFocus,
       // 引导 ①′「你先用哪套布局」(2026-09-21):答完当场把布局换过去。
       // 只挑最小的两件(apply / currentId),引导不认识备份与文件夹那些细节。
-      template: { apply: id => template.apply(id), currentId: () => template.currentId() },
+      template: { apply: id => template.apply(id), currentId: () => template.currentId(), canAutoApply: () => template.canAutoApply() },
       /**
        * 引导 ②′ 运营线(2026-09-21):账号落成 `<工作目录>/账号/<名>/账号.md` + 空的 `笔记/`,
        * 写完当场把扫描缓存作废 —— 写的正是账号数据源读的地方,所以**下一拍**项目区里就有它。
@@ -2377,6 +2385,8 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
   // 与 wireDshSessions 同一条事件总线、同一套「绝不抛」纪律;没有 ctx 时表保持空。
   // 一轮以错误结束 → 引导服务落盘「这条会话坏了」,下次续接另开一条(2026-09-23)。回调绝不抛。
   const onboardingTurns = createOnboardingTurns({
+    file: join(home, '.dsh/workbench/onboarding-turns.json'),
+    richText: () => onboarding?.detail().acquaintance !== undefined,
     onTurnEnd: (sessionId, outcome) => { void onboarding?.noteTurnEnd(sessionId, outcome).catch(() => {}) },
   })
   wireOnboardingTurns(ctx, onboardingTurns)
@@ -3636,7 +3646,7 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
      */
     installed: (family) => {
       if (registryNow()?.entries.some(one => one.id === family) === true) return true
-      return appInstalled(family)
+      return installedAgents.installedIds()?.has(family) === true || appInstalled(family)
     },
     helper: () => {
       const view = helper.view()
@@ -3657,7 +3667,8 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
         // stdin 关着(codex 在 stdin 是开着的管道时会一直等);15 秒还没回就当这次问不出来。输出只交给 cliLoginOf 取一个布尔。
         const child = execFile(bin, [...args], { timeout: 15_000, cwd: home === '' ? undefined : home, env }, (error, stdout, stderr) => {
           const code = error === null ? 0 : typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null
-          resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
+          const failure = error?.killed ? 'timeout' : code === null ? 'launch' : undefined
+          resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), ...(failure === undefined ? {} : { failure }) })
         })
         child.stdin?.end()
         })
@@ -3966,6 +3977,9 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     dispatchPrefs,
     agentCaps,
     loginLauncher,
+    ...(process.env.WORKBENCH_ISOLATED_ACCEPTANCE === '1' ? {
+      agentLoginUnavailable: '当前是独立验收环境，无法打开外部登录窗口。',
+    } : {}),
     // 额度里 Claude 那格那颗「接上」键(2026-10-03)。不接这三只手就没有那条路由、不画那颗键。
     claudeConnect,
     windowQuota,
@@ -4059,7 +4073,15 @@ export async function apply(ctx?: DshHostContext): Promise<void> {
     //
     // **清空那一下要先作废、再重采**(2026-09-18):重采要打好几家的接口,那几秒里界面上
     // 还挂着用刚删掉的 Key 取来的余额。先 forgetCredential 把那一格当场清成「还没接」。
+    onModelConnectionChanged: () => {
+      collector.forgetCredential('deepseek')
+      void collector.collectOnce()
+    },
     onCredentialsChanged: async ({ provider, cleared }) => {
+      if (provider === 'deepseek') {
+        const target = await modelService.target()
+        if (cleared && target.provider === 'deepseek-official') await dshCredentialStore?.unset('DEEPSEEK_API_KEY')
+      }
       if (cleared) collector.forgetCredential(provider)
       await collector.collectOnce()
     },
@@ -4677,6 +4699,21 @@ export function createButlerSessionOpener(
     }
     catch { return undefined }
   }
+  const sessionInstructions = new Map<string, string>()
+  let instructionsReady = false
+  try {
+    ctx.inject(['systemPrompt'], ((injected: { systemPrompt?: { section: (section: { name: string, order: number, interpolate: boolean, text: (context: { agent?: { id: string } }) => string }) => unknown } }) => {
+      if (typeof injected.systemPrompt?.section !== 'function') return
+      injected.systemPrompt.section({ name: 'workbench:first-acquaintance', order: 990, interpolate: false,
+        text: context => context.agent === undefined ? '' : sessionInstructions.get(context.agent.id) ?? '' })
+      instructionsReady = true
+    }) as (ctx: never) => void)
+  } catch { /* 系统指令通道不可用时拒绝引导发送，不降级为用户消息。 */ }
+  function setInstructions(sessionId: string, text: string | undefined): void {
+    if (text === undefined) return
+    if (!instructionsReady) throw new Error('system instructions unavailable')
+    sessionInstructions.set(sessionId, text)
+  }
   let controller: SessionControllerLike | undefined
   let commands: CommandsLike | undefined
   let agents: AgentsLike | undefined
@@ -4775,10 +4812,11 @@ export function createButlerSessionOpener(
     // 例程判「DSH 在不在线」用:注册表还没把 sessionController 送来 = 整条通道没有,跳过并记 note;
     // 送来了但这次开不成 = 「会话未开」。两种降级要分开说(D13)。
     available: () => controller !== undefined,
+    setSystemPrompt(sessionId, text) { try { setInstructions(sessionId, text); return true } catch { return false } },
     // 手机端引导(2026-09-16):用户那句话排进引导会话的队列,等于他在 DSH 里自己敲的。
     // 2026-10-26(卡「事务官机制A」):第四参 {mode:'steer'} 打断在跑的轮次(改方向 / 加速),
     // 缺省 queue —— 旧调用(引导 / ItemTalk / 工人 wb_hand_to_butler)逐字不变。
-    async say(sessionId: string, text: string, onRejected?: (reason: 'model' | 'host') => void, opts?: { mode?: 'queue' | 'steer', taskId?: string }): Promise<boolean> {
+    async say(sessionId: string, text: string, onRejected?: (reason: 'model' | 'host') => void, opts?: { mode?: 'queue' | 'steer', taskId?: string, systemPrompt?: string }): Promise<boolean> {
       if (controller === undefined) { onRejected?.('host'); return false }
       try { await alignModel(sessionId) }
       catch (error) {
@@ -4787,6 +4825,7 @@ export function createButlerSessionOpener(
         return false
       }
       try {
+        setInstructions(sessionId, opts?.systemPrompt)
         await prompt(sessionId, [{ type: 'text', text }], opts?.mode ?? 'queue', opts?.taskId)
         return true
       }
@@ -4911,7 +4950,10 @@ export function createButlerSessionOpener(
     },
     alignModel,
     async open(firstMessage: string, extras?: ButlerOpenExtras): Promise<string | undefined> {
-      if (controller === undefined) return undefined
+      if (controller === undefined) {
+        console.error('[onboarding/session] controller_unavailable')
+        return undefined
+      }
       try {
         await alignDeps?.target()
         // 开会话的这一刻才问 cwd:改完事务官仓库之后新开的会话就在新仓库里(见函数头注释)。
@@ -4953,6 +4995,8 @@ export function createButlerSessionOpener(
           await runCommand(sessionId, `/permission ${MODE_PERMISSION_PRESET[extras.mode]}`)
           if (extras.mode === 'plan') await runCommand(sessionId, '/plan')
         }
+        setInstructions(sessionId, extras?.systemPrompt)
+        if (extras?.deferPrompt) return sessionId
         const text: PromptPart = { type: 'text', text: firstMessage }
         const images: PromptPart[] = (extras?.images ?? []).map(one => ({ type: 'image', mediaType: one.mediaType, data: one.data, ...(one.name === undefined ? {} : { name: one.name }) }))
         if (images.length > 0) {
@@ -4966,6 +5010,8 @@ export function createButlerSessionOpener(
         return sessionId
       }
       catch {
+        // 只记固定诊断码，不把模型请求、凭据或原始异常写入日志。
+        console.error('[onboarding/session] create_or_prompt_failed')
         // 会话建出来了但 prompt 失败(实测最常见的一种:模型路由不可用)时同样返回 undefined:
         // 一条没人说话的空会话对 Ben 没有意义,**宁可说"会话未开"也不给他一条假的在办**(D13)。
         return undefined

@@ -611,3 +611,15 @@ describe('装出来的东西不带「来自网络」的标记(2026-09-27 新 Air
     expect(outcome.ok).toBe(true)
   })
 })
+
+it('passes manual recovery category from the job through the installer JSON event', async () => {
+  const h = harness()
+  const profile = setupPaths({ home: h.home }).profileDir
+  mkdirSync(join(profile, 'node_modules.install-backup'), { recursive: true })
+  writeFileSync(join(profile, 'node_modules.install-backup/keep'), 'preserve')
+  expect((await run(h, ['plugin'])).ok).toBe(false)
+  const failure = h.events.find(event => event.t === 'fail')
+  expect(failure?.t === 'fail' && failure.code).toBe('INSTALLER_RECOVERY_MANUAL')
+  expect(h.calls.some(command => command.includes('plugin') && command.includes('add'))).toBe(false)
+  expect(readFileSync(join(profile, 'node_modules.install-backup/keep'), 'utf8')).toBe('preserve')
+})

@@ -47,6 +47,8 @@ export interface ButlerSessionOpener {
    * 事项照建、如实标「会话未开」。缺席按「在线」处理(老实现只有 open 一个口)。
    */
   available?: () => boolean
+  /** 不发起模型请求，仅更新下一轮的后台指令。 */
+  setSystemPrompt?: (sessionId: string, text: string) => boolean
   /**
    * 往一条**已经开着的**会话里再说一句(2026-09-16,手机端引导:用户在手机上打的字 / 说的话)。
    * 回 true = 模型对齐后排进原会话;false = 会话或模型未就绪,未发送。缺席 = 老实现,只能开不能续。
@@ -60,7 +62,7 @@ export interface ButlerSessionOpener {
     sessionId: string,
     text: string,
     onRejected?: (reason: 'model' | 'host') => void,
-    opts?: { mode?: 'queue' | 'steer', taskId?: string },
+    opts?: { mode?: 'queue' | 'steer', taskId?: string, systemPrompt?: string },
   ) => Promise<boolean>
   /**
    * 这条会话此刻在不在跑(2026-10-26,卡「事务官机制A」):回执里「打断 / 没在跑」要照实说。
@@ -131,6 +133,10 @@ export interface ItemQueueClearResult {
  * 不因为一个附加项把他交代的事丢掉。
  */
 export interface ButlerOpenExtras {
+  /** 后台系统指令，不进入普通用户消息。 */
+  systemPrompt?: string
+  /** 只准备会话，等真实用户输入才调用模型。 */
+  deferPrompt?: boolean
   /** 直接放进第一条消息的图片(模型能看图时才有)。 */
   images?: readonly { mediaType: string, data: string, name?: string }[]
   /** 模式 → 权限预设(+ 只出方案时进 /plan)。 */

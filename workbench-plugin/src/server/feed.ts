@@ -44,6 +44,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { localDateStr } from './brief.ts'
+import type { WorkBackground } from '../firstAcquaintance.ts'
+import type { MorningPartState, MorningParts } from '../mainPaths.ts'
 import { mp3DurationMs } from './mp3Duration.ts'
 
 /** 留几天。14 天 = 卡里定的;再久就只是占磁盘,资讯过了两周没人回头看。 */
@@ -139,6 +141,8 @@ export interface FeedConfig {
   interests: FeedInterest[]
 }
 
+const CURRENT_WORK_INTEREST = '__onboarding_current_work__'
+
 export const DEFAULT_FEED_CONFIG: FeedConfig = {
   version: 1,
   enabled: true,
@@ -190,6 +194,10 @@ function strings(value: unknown, max: number, itemMax = 40): string[] {
  * 解析 feed-config.json。**宽容**(同 parseRoutinesConfig):认不出的字段退回默认、不抛 ——
  * 配错一个字符串不该让工作台起不来,也不该让资讯整条停掉。
  */
+export function normalizeFeedKeywords(value: unknown): string[] {
+  return [...new Set(strings(value, 12))]
+}
+
 export function parseFeedConfig(raw: unknown, fallback: FeedConfig = DEFAULT_FEED_CONFIG): FeedConfig {
   const obj = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
   const interests: FeedInterest[] = []
@@ -209,7 +217,7 @@ export function parseFeedConfig(raw: unknown, fallback: FeedConfig = DEFAULT_FEE
       interests.push({
         project_id: id,
         project_name: typeof row.project_name === 'string' ? row.project_name : id,
-        keywords: strings(row.keywords, 12),
+        keywords: normalizeFeedKeywords(row.keywords),
         ...(limit === undefined ? {} : { limit }),
         ...(mutedSources.length === 0 ? {} : { muted_sources: mutedSources }),
         ...(mutedTopics.length === 0 ? {} : { muted_topics: mutedTopics }),
@@ -333,7 +341,17 @@ export interface FeedPodcast {
   at: number
 }
 
+type FeedSourceResult = Extract<MorningPartState, 'not_requested' | 'failed' | 'partial' | 'success'>
+interface FeedSourceRun {
+  date: string
+  aihot: FeedSourceResult
+  projects: FeedSourceResult
+  projectScope: string
+  podcastExternal?: true
+}
+
 export interface FeedFile {
+  source_run?: FeedSourceRun
   version: 1
   items: FeedItem[]
   podcasts: FeedPodcast[]
@@ -446,7 +464,8 @@ export function queriesOf(interest: FeedInterest): string[] {
   if (keywords.length === 0) return []
   const out: string[] = []
   for (let i = 0; i < keywords.length; i += 4) {
-    out.push([interest.project_name, ...keywords.slice(i, i + 4)].join(' '))
+    const prefix = interest.project_id === CURRENT_WORK_INTEREST ? [] : [interest.project_name]
+    out.push([...prefix, ...keywords.slice(i, i + 4)].join(' '))
   }
   return out
 }
@@ -1101,6 +1120,7 @@ export function digConclusionPrompt(input: { item: FeedItem, turns: readonly Dig
 
 export interface FeedSearchDep {
   (query: string, count: number): Promise<{ ok: true, results: SearchResult[] } | { ok: false, error: string }>
+  configured?(): Promise<boolean>
 }
 
 export interface FeedTtsResult { buffer: Buffer, contentType: string }
@@ -1137,6 +1157,7 @@ export interface FeedServiceOptions {
    * (没出刊退 latest 由接线那头定)。缺席 / 抛错 = 这一轮没有 AI 日报,如实记一句,项目那几条照跑。
    */
   aihotDaily?: (date: string) => Promise<unknown>
+  aihotEnabled?: boolean
   /** 问一次模型。缺席 = 不打分、不写稿。 */
   chat?: (prompt: string) => Promise<string>
   /**
@@ -1197,6 +1218,9 @@ export interface FeedService {
   load(): Promise<void>
   config(): FeedConfig
   setConfig(patch: unknown): Promise<FeedConfig>
+  searchConfigured(): Promise<boolean>
+  morningSources(date?: string): Promise<Pick<MorningParts, 'aihot' | 'projects' | 'podcastExternal'>>
+  saveFocus(background: WorkBackground, replace?: boolean): Promise<void>
   view(date?: string): FeedView
   /** 跑一轮管线(早报前、或手工)。 */
   run(): Promise<FeedRunResult>
@@ -1309,10 +1333,19 @@ function parseFeedFile(raw: unknown): FeedFile {
       })
     }
   }
+  const source = obj.source_run as Partial<FeedSourceRun> | undefined
+  const isSourceResult = (state: unknown): state is FeedSourceResult =>
+    state === 'not_requested' || state === 'failed' || state === 'partial' || state === 'success'
+  const sourceRun = source && typeof source.date === 'string' && typeof source.projectScope === 'string'
+    && isSourceResult(source.aihot) && isSourceResult(source.projects) ? {
+      date: source.date, aihot: source.aihot, projects: source.projects, projectScope: source.projectScope,
+      ...(source.podcastExternal === true ? { podcastExternal: true as const } : {}),
+    } : undefined
   return {
     version: 1,
     items,
     podcasts,
+    ...(sourceRun === undefined ? {} : { source_run: sourceRun }),
     last_run_at: typeof obj.last_run_at === 'number' ? obj.last_run_at : 0,
     ...(typeof obj.last_error === 'string' ? { last_error: obj.last_error } : {}),
   }
@@ -1336,8 +1369,12 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
     await writeAtomic(opts.file, `${JSON.stringify(file, null, 2)}\n`)
   }
 
+  let configWrites: Promise<void> = Promise.resolve()
   async function saveConfig(): Promise<void> {
-    await writeAtomic(opts.configFile, `${JSON.stringify(config, null, 2)}\n`)
+    const data = `${JSON.stringify(config, null, 2)}\n`
+    const pending = configWrites.then(() => writeAtomic(opts.configFile, data))
+    configWrites = pending.catch(() => undefined)
+    await pending
   }
 
   function today(): string {
@@ -1362,6 +1399,8 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
         ? { project_id: project.id, project_name: project.name, keywords: [] }
         : { ...existing, project_name: project.name }
     }), ...(aihotPref === undefined ? [] : [aihotPref])]
+    const currentWork = byId.get(CURRENT_WORK_INTEREST)
+    if (currentWork !== undefined) next.push(currentWork)
     const changed = next.length !== config.interests.length
       || next.some((item, i) => config.interests[i]?.project_id !== item.project_id
         || config.interests[i]?.project_name !== item.project_name)
@@ -1412,23 +1451,34 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
     return { items: scored, note: `按你的关注筛过,${scored.filter(item => item.score > 0).length}/${items.length} 条进早报` }
   }
 
+  function searchScope(interests: FeedInterest[]): string {
+    const queries = interests.flatMap(item => queriesOf(item).map(query => [item.project_id, query]))
+    return createHash('sha256').update(JSON.stringify(queries.sort())).digest('hex')
+  }
+
+  const searchConfigured = async () => opts.search !== undefined && (await opts.search.configured?.() ?? true)
+  const aihotEnabled = () => config.enabled && config.aihot && opts.aihotEnabled !== false
+
   /** 一个项目跑一轮:搜 → 去重 → 筛掉不看的 → 打分 → 回条目。 */
-  async function runInterest(interest: FeedInterest, date: string, ms: number): Promise<{ items: FeedItem[], error?: string }> {
+  async function runInterest(interest: FeedInterest, date: string, ms: number): Promise<{ items: FeedItem[], resolved: number, failed: number, error?: string }> {
     const search = opts.search
-    if (search === undefined) return { items: [], error: '这台机器还没接上搜索服务' }
+    if (search === undefined) return { items: [], resolved: 0, failed: 0, error: '这台机器还没接上搜索服务' }
     const queries = queriesOf(interest)
-    if (queries.length === 0) return { items: [] }
     const limit = interest.limit ?? config.per_project
     const raw: SearchResult[] = []
     let error: string | undefined
+    let resolved = 0
+    let failed = 0
     for (const query of queries) {
       const result = await search(query, Math.min(MAX_PER_PROJECT * 2, limit * 3))
-      if (!result.ok) { error = result.error; continue }
+        .catch((err: unknown) => ({ ok: false as const, error: errorNote(err) }))
+      if (!result.ok) { error = result.error; failed++; continue }
+      resolved++
       raw.push(...result.results)
     }
     // 三道筛子,顺序固定:去重 → 「不看了」(整片降权)→ 「不要」(只这一条)。
     const rows = filterDeclined(filterMuted(dedupeResults(raw), interest), interest).slice(0, limit * 3)
-    if (rows.length === 0) return { items: [], ...(error === undefined ? {} : { error }) }
+    if (rows.length === 0) return { items: [], resolved, failed, ...(error === undefined ? {} : { error }) }
 
     // 打分。模型接不上就**不打分**,条目照样落(score 0、why 用搜索摘要)——
     // 有一堆没排过序的条目,比"今天什么都没有"更接近真相。
@@ -1457,7 +1507,7 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
       date,
       at: ms,
     }))
-    return { items, ...(error === undefined ? {} : { error }) }
+    return { items, resolved, failed, ...(error === undefined ? {} : { error }) }
   }
 
   /**
@@ -1604,7 +1654,7 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
     const interests = await syncInterests()
     // 「AI 日报」偏好只用来给日报打分,不拿去搜(不经博查;2026-11-29 第三回合第 5 项)。
     const withKeywords = interests.filter(item => item.project_id !== AIHOT_PROJECT_ID && queriesOf(item).length > 0)
-    const aihotOn = config.aihot && opts.aihotDaily !== undefined
+    const aihotOn = aihotEnabled() && opts.aihotDaily !== undefined
     // 两边都没有:与接 AIHOT 之前逐字相同的两句实话。
     if (!aihotOn && withKeywords.length === 0) {
       return { date, added: 0, note: '还没有哪个项目填了「关注什么」,今天没搜' }
@@ -1623,14 +1673,17 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
      */
     const aihotItems: FeedItem[] = []
     let aihotNote = ''
+    let aihotResult: FeedSourceResult = 'not_requested'
     if (aihotOn) {
       try {
         const parsed = parseAihotDaily(await (opts.aihotDaily as NonNullable<FeedServiceOptions['aihotDaily']>)(date))
         aihotItems.push(...aihotItemsToFeed(parsed.items, date, ms))
+        aihotResult = aihotItems.length > 0 ? 'success' : 'failed'
         aihotNote = aihotItems.length === 0 ? 'AI 日报:这一期一条都没读出来' : `AI 日报 ${aihotItems.length} 条`
         if (aihotItems.length === 0) problems.push('AI 日报:这一期一条都没读出来')
       }
       catch (err) {
+        aihotResult = 'failed'
         aihotNote = `AI 日报拉不到(${errorNote(err)})`
         problems.push(aihotNote)
       }
@@ -1644,6 +1697,7 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
     }
 
     const projectItems: FeedItem[] = []
+    let projectResolved = 0, projectFailed = 0
     if (withKeywords.length > 0 && opts.search === undefined) {
       problems.push('项目资讯:这台机器还没接上搜索服务(中转的 /v1/search 没配)')
     }
@@ -1651,6 +1705,8 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
       for (const interest of withKeywords) {
         const result = await runInterest(interest, date, ms)
         projectItems.push(...result.items)
+        projectResolved += result.resolved
+        projectFailed += result.failed
         if (result.error !== undefined) problems.push(`${interest.project_name}:${result.error}`)
       }
     }
@@ -1710,6 +1766,10 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
     if (podcast !== undefined) {
       file = { ...file, podcasts: [...file.podcasts.filter(p => p.date !== date), podcast] }
     }
+    const projectResult = projectFailed > 0 ? (projectResolved > 0 ? 'partial' : 'failed')
+      : projectResolved > 0 ? 'success' : 'not_requested'
+    file = { ...file, source_run: { date, aihot: aihotResult, projects: projectResult, projectScope: searchScope(withKeywords),
+      ...(aidjReady ? { podcastExternal: true } : {}) } }
     try { await saveFile() }
     catch (err) { problems.push(`落盘失败:${errorNote(err)}`) }
     opts.onChanged?.()
@@ -1748,6 +1808,48 @@ export function createFeedService(opts: FeedServiceOptions): FeedService {
       await saveConfig()
       opts.onChanged?.()
       return config
+    },
+
+    searchConfigured,
+    async morningSources(date = today()) {
+      const latest = file.source_run?.date === date ? file.source_run : undefined
+      const legacy = file.source_run === undefined && file.last_run_at > 0 && localDateStr(file.last_run_at) === date
+      const configured = await searchConfigured().catch(() => undefined)
+      const hasKeywords = config.interests.some(item => queriesOf(item).length > 0)
+      return {
+        aihot: !aihotEnabled() ? 'disabled' : opts.aihotDaily === undefined ? 'unconfigured'
+          : latest?.aihot ?? (legacy ? 'unknown' : 'not_requested'),
+        projects: !config.enabled ? 'disabled' : configured === undefined ? 'unknown' : !configured ? 'unconfigured'
+          : !hasKeywords ? 'not_requested'
+          : latest?.projectScope === searchScope(config.interests) ? latest.projects : legacy ? 'unknown' : 'not_requested',
+        ...(config.enabled && config.podcast && latest?.podcastExternal ? { podcastExternal: true } : {}),
+      }
+    },
+    async saveFocus(background, replace = false) {
+      const keywords = normalizeFeedKeywords(background.news_focus)
+      if (keywords.length === 0) return
+      const projects = await opts.projects().catch(() => [])
+      const name = background.project || background.work
+      const matching = name ? projects.filter(project => project.name === name) : []
+      const project = matching.length === 1 ? matching[0] : undefined
+      const projectId = project?.id ?? CURRENT_WORK_INTEREST
+      const previous = config
+      const saved = config.interests.find(item => item.project_id === projectId)
+      const combined = replace ? keywords : [...new Set([...(saved?.keywords ?? []), ...keywords])]
+      const normalized = normalizeFeedKeywords(combined)
+      if (normalized.length !== combined.length) throw new Error('资讯关注词已达到设置上限')
+      const updated: FeedInterest = {
+        ...saved, project_id: projectId, project_name: project?.name ?? '当前工作', keywords: normalized,
+      }
+      const interests = saved === undefined ? [...config.interests, updated]
+        : config.interests.map(item => item.project_id === updated.project_id ? updated : item)
+      config = { ...config, interests }
+      try { await saveConfig() }
+      catch (error) {
+        if (config.interests === interests) config = previous
+        throw error
+      }
+      opts.onChanged?.()
     },
 
     view(date = today()): FeedView {

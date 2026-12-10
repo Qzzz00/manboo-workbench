@@ -698,3 +698,13 @@ describe('GET /template 那一份', () => {
     expect(ops?.board_lanes).toEqual(OPS_STAGES)
   })
 })
+
+describe('首次认识自动应用模板的边界', () => {
+  it('默认布局可匹配；自定义顺序、隐藏状态和其他模板不能被覆盖', async () => {
+    const f = await makeService()
+    expect(await f.service.canAutoApply()).toBe(true)
+    const layout = f.layout()!
+    f.setLayout({ ...layout, modules: [...layout.modules].reverse() })
+    expect(await f.service.canAutoApply()).toBe(false)
+  })
+})

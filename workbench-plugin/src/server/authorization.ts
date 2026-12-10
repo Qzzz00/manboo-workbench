@@ -40,6 +40,7 @@ export function defaultAuthTable(): AuthTable {
      * (拷记忆那条路按它放行),而"没答过"会被读成"随便读"。
      */
     read_client_files: { status: '要问' },
+    collect_client_memories: { status: '未答' },
     /**
      * 2026-09-25(卡 N):看各家会话的最后几轮(进度靠证据)。**缺省「要问」**(同 read_client_files 的理由):
      * 第一次核进度要读时在外层问他一次,答了写进这一格。

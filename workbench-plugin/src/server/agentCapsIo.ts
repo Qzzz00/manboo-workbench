@@ -10,6 +10,7 @@
 import type { AgentDispatchFamily, CapFamily } from '../protocol.ts'
 import { dispatchFamilyTitle } from '../protocol.ts'
 import type { CapWindowFact, CliRunResult } from './agentCaps.ts'
+import { CODEX_APP_NAMES } from './engine/adapters/codexAppServerClient.ts'
 import { cliLoginOf, loginScript, windowFactOf } from './agentCaps.ts'
 import { appBundleNameOf, bundleForEntry, openCommandFor } from './agentSources.ts'
 import type { HelperRequest } from './helperChannel.ts'
@@ -30,8 +31,8 @@ export function appNameOf(family: AgentDispatchFamily): string | undefined {
 export function appInstalledWith(home: string, exists: (path: string) => boolean): (family: AgentDispatchFamily) => boolean {
   return (family) => {
     const name = appNameOf(family)
-    if (name === undefined) return false
-    return exists(`/Applications/${name}.app`) || (home !== '' && exists(`${home}/Applications/${name}.app`))
+    const names = family === 'codex' ? CODEX_APP_NAMES : name === undefined ? [] : [name]
+    return names.some(app => exists(`/Applications/${app}.app`) || (home !== '' && exists(`${home}/Applications/${app}.app`)))
   }
 }
 
@@ -40,13 +41,18 @@ export type CliExec = (bin: string, args: readonly string[]) => Promise<CliRunRe
 
 /** 问那家命令行登没登。**绝不抛**;输出只进 `cliLoginOf` 取一个布尔。 */
 export function createCliLoginProbe(deps: { exec: CliExec, binOf: (family: 'claude' | 'codex' | 'kimi') => string | undefined }) {
-  return async (family: 'claude' | 'codex' | 'kimi'): Promise<{ login: 'yes' | 'no' | 'unknown', note?: string }> => {
+  return async (family: 'claude' | 'codex' | 'kimi'): Promise<{ login: 'yes' | 'no' | 'unknown', executable?: boolean, note?: string }> => {
     // Kimi 没有只本地的 status 命令:不跑猜的命令(D13),如实说没查(真派出去它自己会说登没登)。
     if (family === 'kimi') return cliLoginOf(family, { code: null, stdout: '', stderr: '' })
     const bin = deps.binOf(family)
     if (bin === undefined) return { login: 'unknown', note: `这台电脑上还没有 ${dispatchFamilyTitle(family)} 改文件要用的那一份` }
     const args = family === 'claude' ? ['auth', 'status', '--json'] : ['login', 'status']
-    try { return cliLoginOf(family, await deps.exec(bin, args)) }
+    try {
+      const result = await deps.exec(bin, args)
+      if (result.failure === 'launch') return { login: 'unknown', executable: false, note: '找到了命令行，但目前无法启动。请检查执行权限或版本。' }
+      if (result.failure === 'timeout') return { login: 'unknown', executable: true, note: '登录状态检测超时，可重新检测。' }
+      return { ...cliLoginOf(family, result), ...(result.code === null ? {} : { executable: true }) }
+    }
     catch { return { login: 'unknown', note: `这次没问出 ${dispatchFamilyTitle(family)} 登没登` } }
   }
 }
@@ -70,7 +76,7 @@ export function createLoginLauncher(deps: LoginLauncherDeps) {
     const who = dispatchFamilyTitle(family)
     const bin = deps.binOf(family)
     // Codex 那一份跟着 ChatGPT 走(没有就是 ChatGPT 太旧);Claude 缺那一份就在窗口里先用它官方的安装程序装。
-    if (bin === undefined && family === 'codex') return { ok: false, note: '要让 Codex 直接改你电脑上的文件,先把 ChatGPT 更新到最新版' }
+    if (bin === undefined && family === 'codex') return { ok: false, note: '当前未检测到 Codex 命令行。确认安装位置后，可以重新检测。' }
     const file = `${deps.dir}/login-${family}.command`
     try {
       await deps.writeScript(file, loginScript(family, bin))

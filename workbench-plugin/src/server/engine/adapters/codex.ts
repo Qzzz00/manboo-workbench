@@ -40,7 +40,7 @@ import type { Adapter, AdapterCapabilities, AdapterReadResult, Job, JobResult } 
 import { RetryableError } from '../adapter.ts'
 import type { CodexAppServerConnection, CodexAppServerLink, CodexNotification } from './codexAppServerClient.ts'
 import {
-  CODEX_APP_BUNDLE_BINARY,
+  locateCodexCli,
   CODEX_TIMEOUT_MS,
   CodexAppServerGone,
   codexAppServerLink,
@@ -181,12 +181,8 @@ export interface CodexAdapterDeps {
  * 与 `codexAppServerClient.ts` 的 `resolveCodexBinary`(**spawn 哪个**:找不到也回 `'codex'`,
  * 让 ENOENT 照常走调用方的退路)是两件事,别混用。
  */
-export function findCodexBinary(pathEnv: string | undefined, exists: (file: string) => boolean): string | undefined {
-  for (const dir of (pathEnv ?? '').split(':')) {
-    if (dir !== '' && exists(`${dir}/codex`)) return `${dir}/codex`
-  }
-  if (exists(CODEX_APP_BUNDLE_BINARY)) return CODEX_APP_BUNDLE_BINARY
-  return undefined
+export function findCodexBinary(pathEnv: string | undefined, exists: (file: string) => boolean, home = process.env.HOME ?? ''): string | undefined {
+  return locateCodexCli(pathEnv, exists, home)?.bin
 }
 
 const NOTHING: AdapterCapabilities = {

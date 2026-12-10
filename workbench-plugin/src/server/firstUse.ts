@@ -148,9 +148,10 @@ export function observeOutcomes(input: ObserveInput): MainPathOutcome[] {
 
 export interface Readiness {
   /** 模型接上了没(`/model` 的 `ready`)。 */
-  model: boolean
+  model: boolean | undefined
+  display?: NonNullable<FirstUseView['readiness']>
   /** 协议路那两家:装没装、登没登录(`unknown` = 查不出来,不许说成没登录)。整格缺席 = 这台没接派活能力表,一样不说缺。 */
-  coders?: readonly { family: string, title: string, installed: boolean, login: 'yes' | 'no' | 'unknown' }[]
+  coders?: readonly { family: string, title: string, installed: boolean, login: 'yes' | 'no' | 'unknown', dispatchReady?: boolean, cannotStart?: boolean }[]
   /** 通话工人(`/channel/status` 的 `worker`)。 */
   worker: 'up' | 'down' | 'unknown'
   /** 语音后端(8792)在不在。查不出来缺席。 */
@@ -159,15 +160,14 @@ export interface Readiness {
 
 export function readinessDoor(path: MainPath, readiness: Readiness, callMode: CallMode): DoorView | undefined {
   if (path === 'morning') {
-    if (!readiness.model) return doorView('model')
-    if (readiness.voice === false) return doorView('voice')
+    if (readiness.model === false) return doorView('model')
     return undefined
   }
   if (path === 'delegate') {
     if (readiness.coders === undefined) return undefined
     const installed = readiness.coders.filter(one => one.installed)
     if (installed.length === 0) return doorView('ai_missing')
-    if (installed.some(one => one.login !== 'no')) return undefined
+    if (installed.some(one => one.dispatchReady || (one.login !== 'no' && one.cannotStart !== true))) return undefined
     return doorView('ai_login', { families: installed.map(one => ({ family: one.family, title: one.title })) })
   }
   if (callMode === 'desk') return undefined
@@ -512,6 +512,7 @@ export function createFirstUseService(options: FirstUseServiceOptions): FirstUse
         ...(data.prefer_at === undefined ? {} : { asked_at: data.prefer_at }),
         order: firstUseOrder(prefer),
         call_mode: callMode,
+        ...(input.readiness.display === undefined ? {} : { readiness: input.readiness.display }),
         paths,
         ...(data.closed_at === undefined ? {} : { closed_at: data.closed_at }),
         day0: data.day0,

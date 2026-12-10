@@ -130,8 +130,11 @@ const DRAG_THRESHOLD_PX = 4
  * 回锚校验的容差(px):按下那一刻 getBoundingClientRect 可能量到已失效的位置
  * (过渡/重排中,真机 2026-11-21 三次「单击球就消失」都是这个入口——单击带几个像素的
  * 微动越过了 DRAG_THRESHOLD_PX,offsetX 带着错锚点把落点写到屏幕另一头)。
- * 所以每一次移动都跟「当前渲染位置 + 指针位移」对一遍:两个算法差出这个数,
- * 信指针位移并把锚点自我纠正过来。正常拖拽两个算法本就相等,不会误伤。
+ * 所以每一次移动都跟「当前渲染位置 + 这一帧的指针增量」对一遍:两个算法差出这个数,
+ * 信指针位移并把锚点自我纠正过来。必须比增量、不能比从按下算起的总位移——渲染位置
+ * 本身已经含着之前每一帧的位移,比总位移等于把旧位移再加一遍,拖过容差后每帧都误判,
+ * 落点按平方速度飞离指针(2026-12-10 真机「拖动乱飞」)。比增量时正常拖拽两算法本就
+ * 相等,不会误伤。
  */
 const DRAG_ANCHOR_DRIFT_PX = 24
 
@@ -175,7 +178,7 @@ export function Butler({
   // 不是"指针位置就是浮窗左上角"。没有这个偏移量的话,只要不是精确按在左上角按下,
   // 松手瞬间浮窗就会"传送"到指针位置,而不是跟着指针移动的距离平移。
   const dragRef = useRef<{
-    pointerId: number, startX: number, startY: number, offsetX: number, offsetY: number, moved: boolean
+    pointerId: number, startX: number, startY: number, offsetX: number, offsetY: number, moved: boolean, lastDx: number, lastDy: number
   } | null>(null)
   // pointerup 判定"这是一次拖拽,不是点击"之后，紧跟着浏览器原生的 click 事件也会触发——
   // 用这个 ref 告诉 onClick"这次跳过，别再切换一次收小"，触发过一次就复位。
@@ -206,6 +209,8 @@ export function Butler({
       offsetX: rect === undefined ? 0 : event.clientX - rect.left,
       offsetY: rect === undefined ? 0 : event.clientY - rect.top,
       moved: false,
+      lastDx: 0,
+      lastDy: 0,
     }
     event.currentTarget.setPointerCapture?.(event.pointerId)
     if (narrow) {
@@ -233,12 +238,17 @@ export function Butler({
     // M4:浮窗左上角 = 指针当前位置 − 抓取时记录的偏移量,不是指针位置本身。
     let leftPx = event.clientX - drag.offsetX
     let topPx = event.clientY - drag.offsetY
-    // 回锚校验(见 DRAG_ANCHOR_DRIFT_PX):锚点一旦失效就按「渲染位置 + 指针位移」改写锚点,
-    // 后续每一次移动都用纠正后的锚,落点始终跟得上指针。
+    // 回锚校验(见 DRAG_ANCHOR_DRIFT_PX):锚点一旦失效就按「渲染位置 + 这一帧的指针
+    // 增量」改写锚点,后续每一次移动都用纠正后的锚,落点始终跟得上指针。比的是增量
+    // (dx − 上一帧的 dx),不是总位移——渲染位置已经含着旧位移,比总位移会重复累加。
+    const ddx = dx - drag.lastDx
+    const ddy = dy - drag.lastDy
+    drag.lastDx = dx
+    drag.lastDy = dy
     const now = asideRef.current?.getBoundingClientRect()
     if (now !== undefined) {
-      const expectLeft = now.left + dx
-      const expectTop = now.top + dy
+      const expectLeft = now.left + ddx
+      const expectTop = now.top + ddy
       if (Math.abs(leftPx - expectLeft) > DRAG_ANCHOR_DRIFT_PX) {
         drag.offsetX = event.clientX - expectLeft
         leftPx = expectLeft

@@ -29,9 +29,12 @@
 const ttsProviderStore = require('./ttsProviderStore.cjs');
 const rtcProviderStore = require('./rtcProviderStore.cjs');
 const workbenchVoiceCreds = require('./workbenchVoiceCreds.cjs');
+const endpoints = require('../lib/endpoints.cjs');
 
 const NOT_CONFIGURED_MESSAGE = '未配置语音供应商密钥';
 const NOT_CONFIGURED = { code: 'voice_not_configured', error: NOT_CONFIGURED_MESSAGE };
+// 代码缺省(1.0)。实际生效值经 endpoints.volcAsrResourceId():butler.json 的
+// endpoints.volc_asr_resource_id 可换成 2.0 的 volc.seedasr.*(2026-12-17,见该文件头)。
 const DEFAULT_ASR_RESOURCE_ID = 'volc.bigasr.sauc.duration';
 /** 工作台下发那一份包成的虚拟 TTS 供应商的 id。不会与 sqlite 里的 nanoid 撞。 */
 const WORKBENCH_PROVIDER_ID = '__workbench__';
@@ -47,19 +50,19 @@ function resolveAsrCreds(db) {
     const appId = nonEmpty(rtc.config.asrAppId);
     const accessToken = nonEmpty(rtc.config.asrAccessToken);
     if (appId && accessToken) {
-      return { appId, accessToken, resourceId: nonEmpty(rtc.config.asrApiResourceId) || DEFAULT_ASR_RESOURCE_ID, source: 'rtc' };
+      return { appId, accessToken, resourceId: nonEmpty(rtc.config.asrApiResourceId) || endpoints.volcAsrResourceId(), source: 'rtc' };
     }
   }
   const tts = ttsProviderStore.resolveDefault(db);
   if (tts && tts.provider_type === 'volcengine') {
     const appId = nonEmpty(tts.config.appid);
     const accessToken = nonEmpty(tts.config.accessToken);
-    if (appId && accessToken) return { appId, accessToken, resourceId: DEFAULT_ASR_RESOURCE_ID, source: 'tts' };
+    if (appId && accessToken) return { appId, accessToken, resourceId: endpoints.volcAsrResourceId(), source: 'tts' };
   }
   const held = workbenchVoiceCreds.store.current();
   if (held && held.volcAsr) {
     const { appId, accessToken, resourceId } = held.volcAsr;
-    return { appId, accessToken, resourceId: resourceId || DEFAULT_ASR_RESOURCE_ID, source: 'server' };
+    return { appId, accessToken, resourceId: resourceId || endpoints.volcAsrResourceId(), source: 'server' };
   }
   return null;
 }
